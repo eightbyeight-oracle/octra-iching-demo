@@ -393,3 +393,7 @@ body.conversation-docked main { padding-bottom: 52vh; }
   .brand h1 { font-size: 22px; }
   .brand .tag { display: none; }
 }
+
+.essence-lead { font: 600 18px/1.45 var(--serif); color: var(--ink); margin: 8px 0 12px; }
+.classical-section { margin-bottom: 16px; }
+.classical-section:last-of-type { margin-bottom: 8px; }

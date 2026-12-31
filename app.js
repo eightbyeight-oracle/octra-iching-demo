@@ -263,11 +263,17 @@
       return '<div class="fig-card muted"><div class="role">' + role + '</div><div style="padding:30px 0;color:var(--ink-3)">No lines change</div><div class="sub">The primary hexagram stands alone</div></div>';
     }
     var h = hx(figure);
+    var m = h.modern;
     return '<div class="fig-card" data-kw="' + h.kingWen + '"><div class="role">' + role + '</div>' +
-      '' +
       figureHTML(figure, mask || 0, 'md') +
-      '<h3>' + esc(h.name) + '</h3><div class="sub">' + esc(h.english) + '</div>' +
-      '<div class="sub">King Wen ' + h.kingWen + ' \u00B7 Hessle h=' + h.hessleIndex + '</div></div>';
+      '<h3>' + esc(m.name) + '</h3><div class="sub">' + esc(m.pinyin) + ' \u00B7 #' + h.kingWen + '</div></div>';
+  }
+
+  function modernBlock(h) {
+    var m = h.modern;
+    return '<p class="essence-lead">' + esc(m.essence) + '</p>' +
+      '<p class="txt">' + txt(m.reading) + '</p>' +
+      '<h4>The Image</h4><p class="txt">' + txt(m.image) + '</p>';
   }
 
   function judgmentImage(h) {
@@ -275,8 +281,28 @@
       '<h4>The Image</h4><p class="txt">' + txt(h.image) + '</p>';
   }
 
-  function lineBlock(h, i, value, secondary) {
-    return '<div class="moving-line' + (secondary ? ' secondary' : '') + '"><div class="lt">' + C.lineTitle(value, i) + ' means:</div><p class="txt">' + txt(h.lines[i]) + '</p></div>';
+  function lineBlock(h, i, value, secondary, classical) {
+    var text = classical ? h.lines[i] : h.modern.lines[i];
+    return '<div class="moving-line' + (secondary ? ' secondary' : '') + '"><div class="lt">' + C.lineTitle(value, i) + '</div><p class="txt">' + txt(text) + '</p></div>';
+  }
+
+  function classicalFoldHTML(r) {
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear);
+    var g = C.readingGuidance(r);
+    var hasMoving = r.movingLines.length > 0;
+    var c = '<div class="classical-section"><h4>' + p.kingWen + '. ' + esc(p.name) + ' \u2014 ' + esc(p.english) + '</h4>' + judgmentImage(p) + '</div>';
+    if (g.primary.indexOf('allLines') >= 0 && p.allLines) {
+      c += '<div class="moving-line secondary"><div class="lt">' + (p.kingWen === 1 ? 'When all the lines are nines:' : 'When all the lines are sixes:') + '</div><p class="txt">' + txt(p.allLines) + '</p></div>';
+    }
+    if (hasMoving) {
+      c += '<div class="classical-section"><h4>Moving lines</h4>';
+      r.movingLines.forEach(function (i) { c += lineBlock(p, i, r.lines[i].value, false, true); });
+      c += '</div>';
+      c += '<div class="classical-section"><h4>Relating \u00B7 ' + rel.kingWen + '. ' + esc(rel.name) + ' \u2014 ' + esc(rel.english) + '</h4>' + judgmentImage(rel) + '</div>';
+    }
+    c += '<div class="classical-section"><h4>Nuclear \u00B7 ' + nuc.kingWen + '. ' + esc(nuc.name) + ' \u2014 ' + esc(nuc.english) + '</h4>' + judgmentImage(nuc) + '</div>';
+    c += '<p class="hint">Edited from James Legge, <em>The Yi King</em>, Sacred Books of the East, vol. XVI (Oxford, 1882), public domain.</p>';
+    return '<details class="howcast classical-fold"><summary>Classical text (Legge, 1882)</summary><div class="howcast-body">' + c + '</div></details>';
   }
 
   function trigramAnatomy(figure, label) {
@@ -367,38 +393,39 @@
       (hasMoving ? figCard('Relating', r.relating, 0) : figCard('Relating', 0, 0, { none: true })) +
       figCard('Nuclear \u00B7 inner dynamic', r.nuclear, 0) + '</div>';
 
-    // Primary
-    html += '<div class="section"><h3>' + esc(p.name) + ' \u2014 ' + esc(p.english) + '</h3><div class="hint">Wilhelm/Baynes 1968, p. ' + p.wilhelmBaynes1968Page + '</div>' + judgmentImage(p) + '</div>';
+    // Primary (Modern leads)
+    html += '<div class="section"><h3>' + p.kingWen + '. ' + esc(p.modern.name) + ' \u00B7 ' + esc(p.modern.pinyin) + '</h3>' + modernBlock(p) + '</div>';
 
-    // Guidance + moving lines
-    html += '<div class="section"><h3>Changing lines</h3><div class="guidance-box"><strong>' + esc(g.rule) + '.</strong> ' + esc(g.text) + ' <span class="hint">(Traditional emphasis after Zhu Xi; schools differ.)</span></div>';
-    if (g.primary.indexOf('allLines') >= 0 && p.allLines) {
-      html += '<div class="moving-line"><div class="lt">' + (p.kingWen === 1 ? 'When all the lines are nines:' : 'When all the lines are sixes:') + '</div><p class="txt">' + txt(p.allLines) + '</p></div>';
-    }
-    if (r.movingLines.length) {
-      r.movingLines.forEach(function (i) { html += lineBlock(p, i, r.lines[i].value, g.lines.indexOf(i) < 0); });
-    } else {
-      html += '<p class="hint">There are no moving lines in this hexagram.</p>';
-    }
-    if ((g.relatingLines || []) && (g.relatingLines || []).length) {
-      html += '<h4>Unchanging lines, read in the relating hexagram</h4>';
-      (g.relatingLines || []).forEach(function (i) {
-        var v = (r.relating >> i) & 1 ? 7 : 8;
-        html += lineBlock(rel, i, v, false);
-      });
-    }
-    html += '</div>';
-
-    // Relating
+    // Moving lines (Modern)
     if (hasMoving) {
-      html += '<div class="section"><h3>Changing to\u2026 ' + esc(rel.name) + ' \u2014 ' + esc(rel.english) + '</h3><div class="hint">Wilhelm/Baynes 1968, p. ' + rel.wilhelmBaynes1968Page + '</div>' + judgmentImage(rel) + '</div>';
+      html += '<div class="section"><h3>What is moving</h3><div class="guidance-box"><strong>' + esc(g.rule) + '.</strong> ' + esc(g.text) + '</div>';
+      if (g.primary.indexOf('allLines') >= 0 && p.modern.allLines) {
+        html += '<div class="moving-line"><div class="lt">' + (p.kingWen === 1 ? 'All six lines in motion' : 'All six lines in motion') + '</div><p class="txt">' + txt(p.modern.allLines) + '</p></div>';
+      }
+      r.movingLines.forEach(function (i) { html += lineBlock(p, i, r.lines[i].value, g.lines.indexOf(i) < 0, false); });
+      if ((g.relatingLines || []).length) {
+        html += '<h4>Unchanging lines, read in the relating hexagram</h4>';
+        (g.relatingLines || []).forEach(function (i) {
+          var v = (r.relating >> i) & 1 ? 7 : 8;
+          html += lineBlock(rel, i, v, false, false);
+        });
+      }
+      html += '</div>';
     }
 
-    // Nuclear
-    html += '<div class="section"><h3>Nuclear hexagram \u00B7 ' + esc(nuc.name) + ' \u2014 ' + esc(nuc.english) + '</h3>' +
-      '<p class="hint">Built from lines 2\u20133\u20134 (lower) and 3\u20134\u20135 (upper) of the primary hexagram: the hidden inner dynamic beneath the surface.</p>' + judgmentImage(nuc) + '</div>';
+    // Relating (Modern)
+    if (hasMoving) {
+      html += '<div class="section"><h3>Where it leads \u00B7 ' + rel.kingWen + '. ' + esc(rel.modern.name) + ' \u00B7 ' + esc(rel.modern.pinyin) + '</h3>' +
+        '<p class="essence-lead">' + esc(rel.modern.essence) + '</p><p class="txt">' + txt(rel.modern.reading) + '</p></div>';
+    }
+
+    // Nuclear (Modern)
+    html += '<div class="section"><h3>Inner dynamic \u00B7 ' + nuc.kingWen + '. ' + esc(nuc.modern.name) + ' \u00B7 ' + esc(nuc.modern.pinyin) + '</h3>' +
+      '<p class="essence-lead">' + esc(nuc.modern.essence) + '</p>' +
+      '<p class="hint">Built from lines 2\u20135 of the primary figure: the quiet current beneath the surface.</p></div>';
 
     html += trigramAnatomy(r.primary, 'primary');
+    html += classicalFoldHTML(r);
     html += '<details class="howcast"><summary>How this was cast</summary><div class="howcast-body">' + derivationTable(r) + entropyBlock(r) + '</div></details>';
 
     html += '<div class="actions"><button class="primary" id="saveBtn">Save to journal</button>' +
@@ -423,16 +450,15 @@
     var out = ['# I Ching reading \u2014 ' + new Date(r.createdAt).toLocaleString()];
     if (r.question) out.push('**Question:** ' + r.question);
     out.push('**Method:** ' + r.method + '  ', '**Lines (bottom to top):** ' + r.lines.map(function (l) { return l.value; }).join(' '));
-    out.push('', '## Primary: ' + p.kingWen + '. ' + p.name + ' \u2014 ' + p.english, '', '**The Judgement**  ', p.judgment, '', '**The Image**  ', p.image);
+    out.push('', '## Primary: ' + p.kingWen + '. ' + p.modern.name + ' (' + p.modern.pinyin + ')', '', '**' + p.modern.essence + '**', '', p.modern.reading, '', '**Image:** ' + p.modern.image);
     if (hasMoving) {
-      out.push('', '## Changing lines');
-      r.movingLines.forEach(function (i) { out.push('- **' + C.lineTitle(r.lines[i].value, i) + ':** ' + r.lines[i] && p.lines[i]); });
-      out.push('', '## Relating: ' + rel.kingWen + '. ' + rel.name + ' \u2014 ' + rel.english, '', '**The Judgement**  ', rel.judgment, '', '**The Image**  ', rel.image);
+      out.push('', '## Moving lines');
+      r.movingLines.forEach(function (i) { out.push('- **Line ' + (i + 1) + ':** ' + p.modern.lines[i]); });
+      if (r.movingLines.length === 6 && p.modern.allLines) out.push('- **All six lines:** ' + p.modern.allLines);
+      out.push('', '## Where it leads: ' + rel.kingWen + '. ' + rel.modern.name + ' (' + rel.modern.pinyin + ')', '', rel.modern.essence, '', rel.modern.reading);
     }
-    out.push('', '## Nuclear: ' + nuc.kingWen + '. ' + nuc.name + ' \u2014 ' + nuc.english, '', nuc.judgment);
-    if (r.entropy && r.entropy.seed) out.push('', '_Seed: ' + r.entropy.seed + ' (' + r.entropy.source + ')_');
-    if (r.note) out.push('', '**Note:** ' + r.note);
-    if (r.ai) out.push('', '## AI interpretation', '', r.ai);
+    out.push('', '## Inner dynamic (Nuclear): ' + nuc.kingWen + '. ' + nuc.modern.name + ' (' + nuc.modern.pinyin + ')', '', nuc.modern.essence);
+    out.push('', '---', '### Classical text (Legge, 1882)', '**Judgment:** ' + p.judgment, '**Image:** ' + p.image);
     return out.join('\n');
   }
 
@@ -531,67 +557,73 @@
     var hasMoving = r.movingLines.length > 0;
     var lo = C.lowerTrigram(r.primary), up = C.upperTrigram(r.primary);
     var L = [];
-    L.push('You are an I Ching scholar and contemplative counsellor inside a privacy-first Octra Circle. Interpret this cast with clarity, respect for the classical text, and directness. Avoid fortune-telling clichés; speak in situations, tendencies, timing and attitude.');
+    L.push('You are an incisive, plain-spoken I Ching interpreter inside a private Octra Circle. Write in clear contemporary English—direct, grounded, dignified, and semantically sharp. No archaisms, no "superior man", no vague mysticism, no filler, no emojis, no fortune-cookie clichés.');
     L.push('');
-    L.push('QUESTION: ' + (r.question || '(none stated; interpret as a general reading of the present moment)'));
+    L.push('QUESTION: ' + (r.question || 'Held in silence; read the present situation directly.'));
     L.push('METHOD: ' + r.method + ' · LINES (bottom to top): ' + r.lines.map(function (l) { return l.value; }).join(', '));
     L.push('');
-    L.push('PRIMARY HEXAGRAM: ' + p.kingWen + '. ' + p.name + ' (' + p.pinyin + ') — ' + p.english);
-    L.push('Trigrams: ' + up.name + ' (' + up.image + ') over ' + lo.name + ' (' + lo.image + ').');
-    L.push('Judgement (edited from Legge 1882): ' + p.judgment);
-    L.push('Image: ' + p.image);
+    L.push('PRIMARY HEXAGRAM: #' + p.kingWen + ' ' + p.modern.name + ' (' + p.modern.pinyin + ')');
+    L.push('Trigrams: ' + up.image + ' above ' + lo.image + '.');
+    L.push('Essence: ' + p.modern.essence);
+    L.push('Reading: ' + p.modern.reading);
+    L.push('Image: ' + p.modern.image);
+    L.push('Classical Legge 1882 Judgment: ' + p.judgment);
     L.push('');
-    L.push('NUCLEAR HEXAGRAM (inner core): ' + nuc.kingWen + '. ' + nuc.name + ' — ' + nuc.english);
-    L.push('Nuclear Judgement: ' + nuc.judgment);
+    L.push('NUCLEAR HEXAGRAM (inner dynamic): #' + nuc.kingWen + ' ' + nuc.modern.name + ' (' + nuc.modern.pinyin + ') — ' + nuc.modern.essence);
     L.push('');
     if (hasMoving) {
       L.push('MOVING LINES (' + r.movingLines.length + '):');
       r.movingLines.forEach(function (i) {
-        L.push('- ' + C.lineTitle(r.lines[i].value, i) + ': ' + p.lines[i]);
+        L.push('- Line ' + (i + 1) + ': ' + p.modern.lines[i]);
       });
-      if (r.movingLines.length === 6 && p.allLines) L.push('- All six lines moving: ' + p.allLines);
+      if (r.movingLines.length === 6 && p.modern.allLines) L.push('- All six lines moving: ' + p.modern.allLines);
       L.push('');
-      L.push('RELATING HEXAGRAM: ' + rel.kingWen + '. ' + rel.name + ' — ' + rel.english);
-      L.push('Relating Judgement: ' + rel.judgment);
-      L.push('Relating Image: ' + rel.image);
+      L.push('RELATING HEXAGRAM: #' + rel.kingWen + ' ' + rel.modern.name + ' (' + rel.modern.pinyin + ')');
+      L.push('Essence: ' + rel.modern.essence);
+      L.push('Reading: ' + rel.modern.reading);
     } else {
       L.push('MOVING LINES: none (a stable hexagram).');
     }
     L.push('');
-    L.push('TRADITIONAL EMPHASIS RULE (' + g.rule + '): ' + g.text);
+    L.push('EMPHASIS RULE (' + g.rule + '): ' + g.text);
     L.push('');
-    L.push('Please structure your reply as: (1) The situation now, (2) The inner core (nuclear hexagram), (3) Where the movement is (focused on the emphasized lines), (4) The horizon (relating hexagram, if any), and (5) Two concrete questions for the querent to sit with.');
+    L.push('Answer directly in 3-4 short paragraphs: address the question, name what is happening now, explain what is shifting through the moving lines (if any) and where it leads, and end with one concrete takeaway.');
     return L.join('\n');
   }
 
   function structuralSynthesis(r) {
     var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear), g = C.readingGuidance(r);
-    var lo = C.lowerTrigram(r.primary), up = C.upperTrigram(r.primary);
+    var hasMoving = r.movingLines.length > 0;
     var out = [];
-    if (r.question) out.push('**Your question:** “' + r.question + '”\n');
-    out.push('### 1. The situation now — ' + p.name + ' (' + p.english + ')');
-    out.push(up.image + ' (' + up.attribute + ') stands above ' + lo.image + ' (' + lo.attribute + '). ' + firstSentence(p.judgment) + ' ' + firstSentence(p.image));
-    out.push('\n### 2. The hidden core — ' + nuc.name + ' (' + nuc.english + ')');
-    out.push('Inside the figure, lines 2–5 form ' + nuc.name + ', ' + nuc.english + '. Even if the surface looks different, this inner tendency is at work: ' + firstSentence(nuc.judgment));
-    out.push('\n### 3. Where the movement is');
-    out.push('**Traditional focus (' + g.rule + '):** ' + g.text);
-    if ((g.primaryLines || g.lines || []).length) {
-      (g.primaryLines || g.lines || []).forEach(function (i) {
-        out.push('- **' + C.lineTitle(r.lines[i].value, i) + ':** ' + firstSentence(p.lines[i]));
-      });
+
+    if (r.question && r.question.trim()) {
+      out.push('**On your question — “' + r.question.trim() + '”**');
     }
-    if ((g.relatingLines || []).length) {
-      (g.relatingLines || []).forEach(function (i) {
-        out.push('- **Relating ' + C.lineTitle(r.lines[i].changedValue, i) + ':** ' + firstSentence(rel.lines[i]));
-      });
+
+    out.push('**The situation — #' + p.kingWen + ' ' + p.modern.name + ' (' + p.modern.pinyin + ')**');
+    out.push(p.modern.essence + ' ' + p.modern.reading);
+
+    if (hasMoving) {
+      out.push('\n**What is shifting**');
+      if (r.movingLines.length === 6 && p.modern.allLines) {
+        out.push('- **All six lines moving:** ' + p.modern.allLines);
+      } else {
+        var focus = (g.lines && g.lines.length) ? g.lines : r.movingLines;
+        focus.forEach(function (i) {
+          out.push('- **Line ' + (i + 1) + ':** ' + p.modern.lines[i]);
+        });
+      }
+      out.push('\n**Where it leads — #' + rel.kingWen + ' ' + rel.modern.name + ' (' + rel.modern.pinyin + ')**');
+      out.push(rel.modern.essence);
+    } else {
+      out.push('\n**What is shifting**');
+      out.push('No lines are moving, so the situation is steady rather than turning. Work with what is already in front of you instead of waiting for an external shift.');
     }
-    if (r.movingLines.length) {
-      out.push('\n### 4. The horizon — ' + rel.name + ' (' + rel.english + ')');
-      out.push('The moving lines lean toward ' + rel.name + ', ' + rel.english + '. Read it as the context or atmosphere this movement opens into: ' + firstSentence(rel.judgment));
-    }
-    out.push('\n### 5. Questions to sit with');
-    out.push('- Where in your situation are you resisting the quality of ' + lo.image.toLowerCase() + ' (' + lo.attribute + ') at the base?');
-    out.push('- What small action today would align with the Image of ' + p.name + ': “' + lastSentence(p.image) + '”?');
+
+    var takeaway = (hasMoving && g.lines && g.lines.length === 1)
+      ? p.modern.lines[g.lines[0]]
+      : p.modern.image;
+    out.push('\n**Takeaway:** ' + takeaway);
     return out.join('\n');
   }
 
@@ -599,27 +631,50 @@
     var lower = q.toLowerCase();
     var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear), g = C.readingGuidance(r);
     var lo = C.lowerTrigram(r.primary), up = C.upperTrigram(r.primary);
-    if (/nuclear|hidden|core|inner/.test(lower)) {
-      return 'The nuclear hexagram is **' + nuc.kingWen + '. ' + nuc.name + ' (' + nuc.english + ')**, formed from lines 2–5. Beneath the outer dynamics of ' + p.name + ', this inner current says: ' + nuc.judgment;
+    var hasMoving = r.movingLines.length > 0;
+
+    // Specific line question: "line 3" or "3rd line"
+    var lineMatch = lower.match(/line\s*([1-6])|\b([1-6])(?:st|nd|rd|th)\s+line/);
+    if (lineMatch) {
+      var n = parseInt(lineMatch[1] || lineMatch[2], 10);
+      var idx = n - 1;
+      var isMoving = r.movingLines.indexOf(idx) >= 0;
+      return '**Line ' + n + ' of #' + p.kingWen + ' ' + p.modern.name + '**' +
+        (isMoving ? ' is active in your cast: ' : ' is quiet in your cast, though it sits in this figure: ') +
+        p.modern.lines[idx] +
+        (isMoving && hasMoving ? '\n\nThis movement pushes the situation toward **#' + rel.kingWen + ' ' + rel.modern.name + '**: ' + rel.modern.essence : '');
     }
-    if (/relat|future|horizon|outcome|next|chang/.test(lower)) {
-      if (!r.movingLines.length) {
-        return 'This cast has no moving lines, so **' + p.name + '** is stable. Rather than waiting for an external shift, deepen how you inhabit its Image: ' + p.image;
+
+    if (/nuclear|hidden|core|beneath|underneath|inner/.test(lower)) {
+      return 'Beneath the surface sits **#' + nuc.kingWen + ' ' + nuc.modern.name + '** (' + nuc.modern.pinyin + '): ' + nuc.modern.essence + '\n\n' + nuc.modern.reading;
+    }
+
+    if (/relat|future|outcome|next|where|lead|end|result|horizon/.test(lower)) {
+      if (!hasMoving) {
+        return 'Because no lines moved, there is no second hexagram. The outcome depends on how well you inhabit **#' + p.kingWen + ' ' + p.modern.name + '**: ' + p.modern.image;
       }
-      return 'Your ' + r.movingLines.length + ' moving line(s) open toward **' + rel.kingWen + '. ' + rel.name + ' (' + rel.english + ')**. Treat it not as a fixed fate, but as the atmosphere your choices are leaning into: ' + rel.judgment;
+      return 'This cast turns toward **#' + rel.kingWen + ' ' + rel.modern.name + '** (' + rel.modern.pinyin + '): ' + rel.modern.essence + '\n\n' + rel.modern.reading;
     }
-    if (/line|moving|timing|when|wait|act/.test(lower)) {
-      if (!r.movingLines.length) {
-        return 'With zero moving lines, timing favors steadiness in **' + p.name + '**: ' + firstSentence(p.judgment) + ' Inner base (' + lo.image + ') supports outer form (' + up.image + ').';
+
+    if (/avoid|risk|watch|danger|mistake|wrong|warn|trap|careful/.test(lower)) {
+      var focusIdx = (g.lines && g.lines.length) ? g.lines[0] : (hasMoving ? r.movingLines[0] : -1);
+      return 'The main trap inside **#' + p.kingWen + ' ' + p.modern.name + '** is misreading its pace. ' + p.modern.reading +
+        (focusIdx >= 0 ? '\n\nPay particular attention to **Line ' + (focusIdx + 1) + '**: ' + p.modern.lines[focusIdx] : '\n\nKeep grounded in its image: ' + p.modern.image);
+    }
+
+    if (/when|timing|wait|act|now|soon|move|should i|do i|decision|choose/.test(lower)) {
+      if (!hasMoving) {
+        return 'With no moving lines, timing favors steadiness over sudden leaps. ' + p.modern.essence + '\n\n**Practical anchor:** ' + p.modern.image;
       }
-      var linesText = r.movingLines.map(function (i) {
-        return '**' + C.lineTitle(r.lines[i].value, i) + '**: ' + firstSentence(p.lines[i]);
-      }).join('\n');
-      return 'Traditional emphasis (' + g.rule + '): ' + g.text + '\n\n' + linesText;
+      var activeLines = r.movingLines.map(function (i) { return '- **Line ' + (i + 1) + ':** ' + p.modern.lines[i]; }).join('\n');
+      return 'Your timing is governed by the active lines in **#' + p.kingWen + ' ' + p.modern.name + '**:\n' + activeLines +
+        '\n\nAct in a way that opens cleanly toward **#' + rel.kingWen + ' ' + rel.modern.name + '**: ' + rel.modern.essence;
     }
-    return 'Looking at “' + q + '” through **' + p.name + ' (' + p.english + ')** with inner core **' + nuc.name + '**: ' +
-      up.image + ' above ' + lo.image + ' points to ' + firstSentence(p.image) +
-      (r.movingLines.length ? ' As lines ' + r.movingLines.map(function (i) { return i + 1; }).join(', ') + ' shift toward **' + rel.name + '**, watch where small adjustments change the whole posture.' : ' Because the figure is still, clarity comes from aligning with what is already present.');
+
+    var focusLine = hasMoving ? p.modern.lines[(g.lines && g.lines.length ? g.lines[0] : r.movingLines[0])] : p.modern.image;
+    return 'Looking at “' + q + '” through **#' + p.kingWen + ' ' + p.modern.name + '**: ' + p.modern.essence +
+      '\n\nWith ' + up.image.toLowerCase() + ' outside and ' + lo.image.toLowerCase() + ' underneath, the clearest next step is right here: ' + focusLine +
+      (hasMoving ? '\n\nAs that plays out, the ground shifts toward **#' + rel.kingWen + ' ' + rel.modern.name + '**: ' + rel.modern.essence : '');
   }
 
   function firstSentence(s) { var m = String(s).replace(/\s+/g, ' ').match(/^.*?[.!?](?=\s|$)/); return (m ? m[0] : s) + ' '; }
@@ -776,14 +831,19 @@
   function showLibDetail(kw) {
     var h = byKW[kw];
     var el = $('libDetail');
-    var lines = h.lines.map(function (t, i) {
-      return '<div class="moving-line secondary"><div class="lt">' + C.lineTitle(h.linesBottomUp[i] ? 7 : 8, i) + ' means:</div><p class="txt">' + txt(t) + '</p></div>';
+    var lines = h.modern.lines.map(function (t, i) {
+      return '<div class="moving-line secondary"><div class="lt">' + C.lineTitle(h.linesBottomUp[i] ? 7 : 8, i) + '</div><p class="txt">' + txt(t) + '</p></div>';
     }).join('');
-    if (h.allLines) lines += '<div class="moving-line secondary"><div class="lt">' + (kw === 1 ? 'When all the lines are nines:' : 'When all the lines are sixes:') + '</div><p class="txt">' + txt(h.allLines) + '</p></div>';
+    if (h.modern.allLines) lines += '<div class="moving-line secondary"><div class="lt">All six lines moving</div><p class="txt">' + txt(h.modern.allLines) + '</p></div>';
+    var classicalLines = h.lines.map(function (t, i) {
+      return '<div class="moving-line secondary"><div class="lt">' + C.lineTitle(h.linesBottomUp[i] ? 7 : 8, i) + '</div><p class="txt">' + txt(t) + '</p></div>';
+    }).join('');
+    if (h.allLines) classicalLines += '<div class="moving-line secondary"><div class="lt">' + (kw === 1 ? 'When all the lines are nines:' : 'When all the lines are sixes:') + '</div><p class="txt">' + txt(h.allLines) + '</p></div>';
     var nuc = hx(C.nuclear(h.figure));
-    el.innerHTML = '<div class="reading-head"><div><h3 style="font:600 30px var(--serif);margin:0">' + esc(h.name) + ' \u2014 ' + esc(h.english) + '</h3>' +
-      '<div class="hint">King Wen ' + kw + ' \u00B7 Hessle index h=' + h.hessleIndex + ' \u00B7 Wilhelm/Baynes 1968, p. ' + h.wilhelmBaynes1968Page + ' \u00B7 nuclear: ' + esc(nuc.name) + '</div></div>' +
-      figureHTML(h.figure, 0, 'md') + '</div>' + judgmentImage(h) + '<h4>The Lines</h4>' + lines + trigramAnatomy(h.figure);
+    el.innerHTML = '<div class="reading-head"><div><h3 style="font:600 30px var(--serif);margin:0">' + kw + '. ' + esc(h.modern.name) + ' \u00B7 ' + esc(h.modern.pinyin) + '</h3>' +
+      '<div class="hint">King Wen ' + kw + ' \u00B7 inner dynamic: ' + esc(nuc.modern.name) + '</div></div>' +
+      figureHTML(h.figure, 0, 'md') + '</div>' + modernBlock(h) + '<h4>The Lines</h4>' + lines + trigramAnatomy(h.figure) +
+      '<details class="howcast classical-fold"><summary>Classical text (Legge, 1882)</summary><div class="howcast-body">' + judgmentImage(h) + '<h4>The Lines</h4>' + classicalLines + '</div></details>';
     el.hidden = false;
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
