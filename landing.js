@@ -23,7 +23,6 @@
   }
 
   function hexagramGlyph(figure, w, lineH, gap) {
-    // Drawn bottom line nearest the centre: local +y points outward, so bottom line sits at largest local y? 
     // We orient each glyph radially with the bottom line toward the centre, as in the traditional plate.
     var s = '';
     var total = 6 * lineH + 5 * gap;
@@ -32,11 +31,11 @@
       // i = 0 bottom line -> closest to centre -> smallest radius -> negative local y (toward centre)
       var y = total / 2 - lineH - i * (lineH + gap);
       if (yang) {
-        s += '<rect x="' + (-w / 2) + '" y="' + y + '" width="' + w + '" height="' + lineH + '" rx="1.2"/>';
+        s += '<rect x="' + (-w / 2) + '" y="' + y + '" width="' + w + '" height="' + lineH + '" rx="0.4"/>';
       } else {
-        var seg = w * 0.42;
-        s += '<rect x="' + (-w / 2) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="1.2"/>';
-        s += '<rect x="' + (w / 2 - seg) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="1.2"/>';
+        var seg = w * 0.38;
+        s += '<rect x="' + (-w / 2) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="0.4"/>';
+        s += '<rect x="' + (w / 2 - seg) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="0.4"/>';
       }
     }
     return s;
@@ -47,14 +46,14 @@
     var cx = 400, cy = 400;
     var ring = C.fuxiCircle();
     var s = '';
-    s += '<circle class="ring-guide" cx="400" cy="400" r="372"/>';
-    s += '<circle class="ring-guide inner" cx="400" cy="400" r="236"/>';
+    s += '<circle class="ring-guide" cx="400" cy="400" r="387"/>';
+    s += '<circle class="ring-guide inner" cx="400" cy="400" r="296"/>';
     s += '<g class="hex-ring">';
     ring.forEach(function (h) {
       var a = h.angleDeg; // 0 at top, clockwise
       var pure = h.figure === 63 || h.figure === 0;
-      s += '<g class="hex' + (pure ? ' pure' : '') + '" data-kw="' + h.kingWen + '" data-pos="' + h.position + '" data-fuxi="' + h.fuxiValue + '" transform="rotate(' + a + ' 400 400) translate(400 104)">' +
-        hexagramGlyph(h.figure, 50, 6.2, 4.2) + '</g>';
+      s += '<g class="hex' + (pure ? ' pure' : '') + '" data-kw="' + h.kingWen + '" data-pos="' + h.position + '" data-fuxi="' + h.fuxiValue + '" transform="rotate(' + a + ' 400 400) translate(400 58)">' +
+        hexagramGlyph(h.figure, 21, 6, 4.6) + '</g>';
     });
     s += '</g>';
     s += '<g class="pulse-rings"><circle cx="400" cy="400" r="150"/><circle cx="400" cy="400" r="180"/><circle cx="400" cy="400" r="210"/></g>';

@@ -292,7 +292,7 @@ body.landing-active { overflow: hidden; }
 body.landing-active .top, body.landing-active main, body.landing-active .foot { visibility: hidden; }
 .landing { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(900px 700px at 50% 45%, color-mix(in srgb, var(--octra-soft) 35%, var(--paper)), var(--paper) 70%); touch-action: none; }
 .landing[hidden] { display: none; }
-.diagram-wrap { width: min(88vmin, 720px); aspect-ratio: 1; outline: none; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.diagram-wrap { width: min(96vmin, 720px); aspect-ratio: 1; outline: none; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
 .diagram-wrap:focus-visible { outline: 2px solid var(--octra-ink); outline-offset: 6px; border-radius: 50%; }
 .diagram { width: 100%; height: 100%; display: block; overflow: visible; }
 .hex-ring { transform-origin: 400px 400px; animation: ring-turn 240s linear infinite; fill: var(--ink); }
