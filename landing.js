@@ -157,14 +157,21 @@
     meta = meta || {};
     meta.cost = src;
     window.IChingApp.recordGesture('entry:' + (meta.entry || 'tap') + ':' + Math.round(meta.holdMs || 0));
-    hideLanding();
+    status('Gathering the oracle’s light…');
     try {
       var r = await window.IChingApp.cast(question || '', meta);
+      hideLanding();
+      status('');
       if (r) {
+        window.IChingApp.showReadingTop();
         r.entry = meta;
         afterReading(r);
         if (meta.entry === 'chat') await continueConversation(r);
       }
+    } catch (e) {
+      hideLanding();
+      status('');
+      throw e;
     } finally {
       busy = false;
       offerSummary();
@@ -522,8 +529,7 @@
       '<button class="keep-seal" id="keepBtn" title="Keep this reading"><span class="keep-seal-mark" aria-hidden="true">藏</span><span class="keep-seal-label">Keep this reading</span></button>' +
       '<div class="keep-detail" id="keepDetail" hidden></div>';
     reading.appendChild(row);
-    // settle: reveal the seal only after the reading has fully appeared
-    requestAnimationFrame(function () { setTimeout(function () { row.classList.add('settled'); }, 900); });
+    row.classList.add('settled');
 
     $('keepBtn').addEventListener('click', async function () {
       var l = ledger();

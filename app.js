@@ -27,11 +27,11 @@
   ['pointermove', 'pointerdown', 'keydown', 'touchstart'].forEach(function (t) { window.addEventListener(t, recordRitual, { passive: true }); });
 
   /* ---------------- figure rendering ---------------- */
-  function figureHTML(figure, mask, size, shown) {
+  function figureHTML(figure, mask, size) {
     var s = '<div class="figure ' + (size || '') + '">';
     for (var i = 0; i < 6; i++) {
       var yang = (figure >> i) & 1, moving = mask && ((mask >> i) & 1);
-      s += '<div class="ln ' + (yang ? 'yang' : 'yin') + (moving ? ' moving' : '') + (shown === false ? '' : ' on') + '" data-line="' + i + '">' +
+      s += '<div class="ln ' + (yang ? 'yang' : 'yin') + (moving ? ' moving' : '') + '" data-line="' + i + '">' +
         (yang ? '<i></i>' : '<i></i><i class="gap"></i><i></i>') +
         (moving ? '<span class="mark">' + (yang ? '\u25CB' : '\u2715') + '</span>' : '') +
         '</div>';
@@ -245,8 +245,8 @@
       result.entropy = info;
       result.createdAt = new Date().toISOString();
       result.id = 'r' + Date.now().toString(36);
-      await animate(result);
       state.current = result;
+      $('emptyState').hidden = true;
       renderReading(result);
     } catch (e) {
       $('castStatus').textContent = 'Could not cast: ' + e.message;
@@ -254,50 +254,6 @@
       btn.disabled = false;
       if (state.method !== 'manual') $('castStatus').textContent = '';
     }
-  }
-
-  async function animate(r) {
-    $('emptyState').hidden = true;
-    $('reading').hidden = true;
-    $('casting').hidden = false;
-    var hasMoving = r.movingLines.length > 0;
-    $('animRelCol').hidden = !hasMoving;
-    $('animFigure').innerHTML = figureHTML(r.primary, r.changingMask, '', false);
-    $('animRelating').innerHTML = hasMoving ? figureHTML(r.relating, 0, '', false) : '';
-    $('tossLog').innerHTML = '';
-    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var places = ['the ground', 'the second place', 'the third place', 'the fourth place', 'the fifth place', 'the top'];
-    for (var i = 0; i < 6; i++) {
-      var l = r.lines[i];
-      var li = document.createElement('li');
-      if (l.token) {
-        // Two-beat ritual: polarity token, then momentum token, then the line is drawn.
-        li.className = 'token-row';
-        li.innerHTML = '<span>Line ' + (i + 1) + ' \u00B7 ' + places[i] + '</span><span class="token-pair"><span class="tl">polarity</span><span class="tok pending" data-beat="p">\u00B7</span><span class="tl">momentum</span><span class="tok pending" data-beat="m">\u00B7</span></span><span data-beat="v"></span>';
-        $('tossLog').appendChild(li);
-        await sleep(reduce ? 0 : 420);
-        var tp = li.querySelector('[data-beat="p"]');
-        tp.className = 'tok flip ' + l.polarity;
-        tp.textContent = l.yang ? '\u2501' : '\u254C';
-        tp.setAttribute('aria-label', 'Polarity token: ' + l.polarity);
-        await sleep(reduce ? 0 : 480);
-        var tm = li.querySelector('[data-beat="m"]');
-        tm.className = 'tok flip ' + (l.changing ? 'moving' : 'still');
-        tm.textContent = l.changing ? '\u21BB' : '\u2014';
-        tm.setAttribute('aria-label', 'Momentum token: ' + (l.changing ? 'moving' : 'still'));
-        await sleep(reduce ? 0 : 320);
-        li.querySelector('[data-beat="v"]').textContent = l.polarity + ', ' + (l.changing ? 'about to change' : 'at rest');
-      } else {
-        await sleep(reduce ? 0 : 520);
-        var detail = l.coins ? '<span class="coins">' + l.coins.map(function (c) { return c === 3 ? '\u25C9' : '\u25CE'; }).join(' ') + '</span>'
-          : l.nibble !== undefined ? '<span>stalk value ' + l.nibble + '</span>' : '<span>entered</span>';
-        li.innerHTML = '<span>Line ' + (i + 1) + '</span>' + detail + '<span>' + l.value + ' \u00B7 ' + (l.yang ? 'yang' : 'yin') + (l.changing ? ' \u00B7 moving' : '') + '</span>';
-        $('tossLog').appendChild(li);
-      }
-      var ln = $('animFigure').querySelector('[data-line="' + i + '"]'); if (ln) ln.classList.add('on');
-      var lr = $('animRelating').querySelector('[data-line="' + i + '"]'); if (lr) lr.classList.add('on');
-    }
-    await sleep(reduce ? 0 : 700);
   }
 
   /* ---------------- reading rendering ---------------- */
@@ -388,9 +344,15 @@
     return s + '</div>';
   }
 
+  function showReadingTop(el) {
+    var header = document.querySelector('.top');
+    var sticky = header && getComputedStyle(header).position === 'sticky';
+    el.style.scrollMarginTop = (sticky ? header.getBoundingClientRect().height + 8 : 0) + 'px';
+    el.scrollIntoView({ behavior: 'instant', block: 'start' });
+  }
+
   function renderReading(r) {
     document.dispatchEvent(new CustomEvent('iching:reading', { detail: r }));
-    $('casting').hidden = true;
     var el = $('reading');
     var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear);
     var g = C.readingGuidance(r);
@@ -449,7 +411,10 @@
     el.hidden = false;
     bindReadingActions(r);
     bindAI(r);
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showReadingTop(el);
+    el.classList.remove('reading-enter');
+    void el.offsetWidth;
+    el.classList.add('reading-enter');
   }
 
   function readingMarkdown(r) {
@@ -783,7 +748,7 @@
         var r = getJournal().find(function (x) { return x.id === item.dataset.id; });
         if (!r) return;
         showView('cast');
-        $('emptyState').hidden = true; $('casting').hidden = true;
+        $('emptyState').hidden = true;
         state.current = r; renderReading(r);
       });
     });
@@ -936,6 +901,7 @@
     },
     showView: showView,
     current: function () { return state.current; },
+    showReadingTop: function () { showReadingTop($('reading')); },
     saveJournal: saveJournal,
     wallet: function () { return wallet; },
     connectWallet: async function () {

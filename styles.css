@@ -86,6 +86,7 @@ html[data-theme="midnight"] body { background: radial-gradient(1200px 600px at 1
 main { max-width: 1180px; margin: 0 auto; padding: 28px; }
 .view { display: none; }
 .view.active { display: block; animation: fade .35s ease; }
+#view-cast.view.active { animation: none; }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .layout { display: grid; grid-template-columns: 340px 1fr; gap: 28px; align-items: start; }
@@ -120,13 +121,8 @@ textarea:focus, input:focus { outline: 2px solid color-mix(in srgb, var(--vermil
 .empty { text-align: center; color: var(--ink-2); padding: 80px 20px; font-family: var(--serif); font-size: 20px; }
 .empty-fig { color: var(--ink); margin-bottom: 12px; }
 
-.casting { padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
-.cast-cols { display: flex; gap: 48px; justify-content: center; }
-.cast-col { text-align: center; }
-.col-label { font: 500 12px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
 .figure { display: inline-flex; flex-direction: column-reverse; gap: 8px; }
-.figure .ln { display: flex; gap: 14px; height: 14px; width: 150px; opacity: 0; transform: translateY(6px); transition: opacity .45s ease, transform .45s ease; position: relative; }
-.figure .ln.on { opacity: 1; transform: none; }
+.figure .ln { display: flex; gap: 14px; height: 14px; width: 150px; opacity: 1; position: relative; }
 .figure .ln i { display: block; background: var(--ink); border-radius: 2px; height: 100%; flex: 1; }
 .figure .ln.yin i.gap { background: transparent; flex: 0 0 26px; }
 .figure .ln.moving i { background: var(--vermilion); }
@@ -137,11 +133,9 @@ textarea:focus, input:focus { outline: 2px solid color-mix(in srgb, var(--vermil
 .figure.md .ln { width: 110px; height: 10px; gap: 10px; }
 .figure.md { gap: 6px; }
 .figure.md .ln.yin i.gap { flex-basis: 20px; }
-.toss-log { list-style: none; padding: 0; margin: 22px auto 0; max-width: 460px; display: grid; gap: 4px; font-size: 14px; color: var(--ink-2); }
-.toss-log li { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); padding: 4px 0; opacity: 0; animation: fade .4s ease forwards; }
-.toss-log .coins { letter-spacing: .2em; font-family: var(--serif); }
-
 .reading { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 32px; box-shadow: var(--shadow); }
+.reading.reading-enter { animation: reading-fade 200ms ease both; }
+@keyframes reading-fade { from { opacity: 0; } to { opacity: 1; } }
 .reading-head { display: flex; justify-content: space-between; gap: 16px; align-items: start; flex-wrap: wrap; }
 .q-line { font: italic 20px var(--serif); color: var(--ink-2); margin: 0 0 6px; }
 .figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 18px 0 8px; }
@@ -268,13 +262,6 @@ a { color: var(--vermilion); }
 .tok-mom { background: radial-gradient(circle at 35% 30%, #fbf8f1, #ddd4c3); color: #5a5146; }
 .tok.moving { background: radial-gradient(circle at 35% 30%, #e07a66, #b23a2e 70%, #7e241b); color: #fff4ea; border-color: rgba(90,20,14,.4); }
 .tok.still { background: radial-gradient(circle at 35% 30%, #fbf8f1, #e6dfd0 70%, #c9bfac); color: #3a332a; }
-.tok.pending { opacity: .35; border-style: dashed; background: transparent; box-shadow: none; }
-.tok.flip { animation: tokflip .45s ease; }
-@keyframes tokflip { 0% { transform: rotateY(90deg) scale(.8); opacity: 0; } 100% { transform: none; opacity: 1; } }
-.toss-log li.token-row { align-items: center; gap: 10px; }
-.token-pair { display: inline-flex; gap: 6px; align-items: center; }
-.token-pair .tok { width: 26px; height: 26px; font-size: 12px; }
-.token-pair .tl { font-size: 11px; color: var(--ink-3); margin-right: 4px; }
 td .tok { width: 22px; height: 22px; font-size: 11px; vertical-align: middle; margin-right: 6px; }
 details.howcast { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 10px; }
 details.howcast > summary { cursor: pointer; list-style: none; font: italic 15px var(--serif); color: var(--ink-3); display: inline-flex; align-items: center; gap: 6px; }
