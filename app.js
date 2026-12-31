@@ -538,7 +538,7 @@
     L.push('');
     L.push('PRIMARY HEXAGRAM: ' + p.kingWen + '. ' + p.name + ' (' + p.pinyin + ') — ' + p.english);
     L.push('Trigrams: ' + up.name + ' (' + up.image + ') over ' + lo.name + ' (' + lo.image + ').');
-    L.push('Judgement (Legge 1882): ' + p.judgment);
+    L.push('Judgement (edited from Legge 1882): ' + p.judgment);
     L.push('Image: ' + p.image);
     L.push('');
     L.push('NUCLEAR HEXAGRAM (inner core): ' + nuc.kingWen + '. ' + nuc.name + ' — ' + nuc.english);

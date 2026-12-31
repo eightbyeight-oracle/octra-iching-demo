@@ -243,7 +243,7 @@
       <h3>Octra, HFHE &amp; Circles</h3>
       <p>This oracle targets the <strong>Octra</strong> network: an <strong>AML</strong> entry program (<code>IChingOracle.aml</code>, compiled to verified OCTB bytecode) handles OCT payments, subscriptions, tips, layered commit-reveal casting, and onchain SVG receipts, while an <strong>Octra Circle</strong> (<code>oct://</code>) hosts the zero-dependency sealed frontend and encrypted multi-turn AI oracle session so neither the operator nor any server sees your plaintext question.</p>
       <h3>Texts</h3>
-      <p>Hessle’s pages show the Wilhelm/Baynes English translation and carry “© Copyright 2006–2026 Erwin Hessle”, with no open license. That translation is still under copyright, so this prototype uses James Legge’s 1882 translation (<em>The Yî King</em>, Sacred Books of the East vol. XVI), which is in the public domain. Hexagram names, English titles and the Wilhelm/Baynes page references follow Hessle’s index. A licensed Wilhelm/Baynes text can replace the Legge text in the data file without code changes.</p>
+      <p>Hessle’s pages show the Wilhelm/Baynes English translation and carry “© Copyright 2006–2026 Erwin Hessle”, with no open license. That translation is still under copyright, so this prototype uses an edited rendering of James Legge’s 1882 translation (<em>The Yî King</em>, Sacred Books of the East vol. XVI), which is in the public domain. Legge’s parenthetical interpolations have been removed or folded into the sentences, and obvious scanning errors corrected. Hexagram names, English titles and the Wilhelm/Baynes page references follow Hessle’s index. A licensed Wilhelm/Baynes text can replace the Legge text in the data file without code changes.</p>
       <h3>Randomness</h3>
       <p>Each cast is sealed from several independent sources before a future drand beacon round exists: light from a quantum source, your own moment of stillness, a fingerprint of your question, and a hidden salt. When that round is published, its signature joins the seal to form the seed. On Octra, <code>IChingOracle.aml</code> checks the commitment on reveal; the beacon's signature is checked in the browser. The details wait under <em>How this was cast</em>.</p>
       <h3>Methods</h3>
@@ -252,7 +252,7 @@
   </main>
 
   <footer class="foot">
-    <span>Texts: James Legge (1882), public domain · Structure after Erwin Hessle · Powered by Octra AML + Circles</span>
+    <span>Texts: edited from James Legge (1882), public domain · Structure after Erwin Hessle · Powered by Octra AML + Circles</span>
   </footer>
 
   <div id="toast" class="toast" hidden></div>

@@ -18,6 +18,6 @@ Serve this directory with any static web server, for example `python3 -m http.se
 
 ## Text and credits
 
-The I Ching text is James Legge's translation, *The Yi King*, Sacred Books of the East, vol. XVI (Oxford, 1882), which is in the public domain.
+The I Ching text is edited from James Legge's translation, *The Yi King*, Sacred Books of the East, vol. XVI (Oxford, 1882), which is in the public domain. Legge's parenthetical interpolations have been removed or folded into the sentences, and obvious scanning errors corrected.
 
 The bundled drand signature verification code uses [@noble/curves](https://github.com/paulmillr/noble-curves), MIT License, copyright 2022 Paul Miller.
