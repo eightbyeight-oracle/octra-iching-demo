@@ -565,6 +565,7 @@
     L.push('PRIMARY HEXAGRAM: #' + p.kingWen + ' ' + p.modern.name + ' (' + p.modern.pinyin + ')');
     L.push('Trigrams: ' + up.image + ' above ' + lo.image + '.');
     L.push('Essence: ' + p.modern.essence);
+    L.push('Advice: ' + p.modern.advice);
     L.push('Reading: ' + p.modern.reading);
     L.push('Image: ' + p.modern.image);
     L.push('Classical Legge 1882 Judgment: ' + p.judgment);
@@ -587,10 +588,247 @@
     L.push('');
     L.push('EMPHASIS RULE (' + g.rule + '): ' + g.text);
     L.push('');
-    L.push('Answer directly in 3-4 short paragraphs: address the question, name what is happening now, explain what is shifting through the moving lines (if any) and where it leads, and end with one concrete takeaway.');
+    L.push('Answer directly in 3-4 short paragraphs: address the question, name what is happening now, explain what is shifting through the moving lines (if any) and where it leads, and end with one concrete, direct sentence that answers the question; derive that sentence from the primary essence, moving lines, and relating hexagram; if there is no question, give a concrete instruction for the situation; never use the image line as the takeaway. Do not repeat the primary essence, because the reading already displays it.');
     return L.join('\n');
   }
 
+  function modernOracleTakeaway(p, r, moving, question) {
+    var q = String(question || '').toLowerCase().replace(/[’]/g, "'").trim();
+    var ms = (moving || []).slice().sort(function (a, b) { return a - b; });
+    var rel = ms.length ? r : null;
+    var decision = p.decision;
+
+    function clean(s) {
+      return String(s || '').replace(/[.!?;]+$/g, '').replace(/[.!?;]+/g, ',').replace(/\s+/g, ' ').trim();
+    }
+    function lc(s) {
+      s = String(s || '');
+      return /^I\b/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
+    }
+    function uc(s) {
+      s = String(s || '');
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+    function tone(t) {
+      var s = String(t || '').toLowerCase();
+      if (/\b(withdraw|walk away|step away|step back|pull back|leave cleanly|break off)\b/.test(s)) return 'withdraw';
+      if (/\b(do not move|do not force|stop pushing|stay still|stand still|hold still|hold back|wait until|wait for|postpone|delay any|too soon|not ready|too early|will fail|do not launch|stop intervening)\b/.test(s)) return 'wait';
+      return '';
+    }
+
+    var governing = '';
+    if (ms.length) {
+      var idx = ms.length === 1 ? ms[0] : ms.length === 2 ? ms[1] : ms.length === 3 ? ms[1] : ms[0];
+      governing = ms.length === 6 && p.allLines ? p.allLines : p.lines[idx];
+    }
+    var lineTone = tone(governing);
+    var imperative = /^(act|accept|admit|agree|ask|avoid|be|begin|bring|build|change|channel|check|choose|clarify|clean|clear|commit|complete|cut|delay|do not|don't|drop|finish|fix|focus|give|go|hold|identify|invite|keep|let|listen|look|make|meet|move|name|never|own|pause|prepare|protect|pull back|put|reach out|reduce|refuse|remove|repair|restart|return|save|say|seek|set|share|show|simplify|slow|start|stay|step|stop|take|tell|treat|trim|turn|use|wait|walk|welcome|work)\b/i;
+    var lineAdvice = '';
+    if (governing) {
+      var parts = governing.split(/(?<=[.!?])\s+|;\s*|—/).map(function (x) { return clean(x.trim()); });
+      for (var i = parts.length - 1; i >= 0; i--) {
+        if (imperative.test(parts[i]) && parts[i].length <= 90) {
+          lineAdvice = parts[i];
+          break;
+        }
+      }
+    }
+
+    lineAdvice = lineAdvice.replace(/, and do not move yet$/i, '');
+    var base = clean(p.advice);
+    if (ms.length === 6 && rel && !p.allLines) {
+      decision = rel.decision;
+      base = clean(rel.advice);
+      lineTone = '';
+      lineAdvice = '';
+    } else if (lineTone === 'withdraw') {
+      decision = 'withdraw';
+      if (lineAdvice) base = lineAdvice;
+    } else if (lineTone === 'wait') {
+      if (decision === 'act' || decision === 'connect' || decision === 'persist') decision = 'prepare';
+      if (lineAdvice && (decision === 'prepare' || decision === 'wait')) base = lineAdvice;
+    }
+
+    // The short tail explains where the situation is heading.
+    var reasons = {
+      act: 'the current conditions favor taking initiative',
+      wait: 'forcing a move now would create more trouble than it solves',
+      prepare: 'careful preparation will serve you better than speed here',
+      simplify: 'removing excess will make the present situation easier to manage',
+      yield: 'responding to events will achieve more than trying to control them',
+      persist: 'steady effort is what this situation currently requires',
+      cut: 'the situation will remain stuck until you deal with what blocks it',
+      withdraw: 'preserving your energy matters more than forcing a result now',
+      connect: 'your next progress depends on honest cooperation with others'
+    };
+    var tail = rel ? clean(rel.outlook) : (reasons[decision] || reasons.prepare);
+
+    function category(s) {
+      var t = String(s || '').toLowerCase();
+      if (/\b(quit|leave|leaving|resign|break up|break off|end it|end the|walk away|withdraw|give up|divorce|stop|abandon|exit)\b/.test(t)) return 'withdraw';
+      if (/\b(wait|waiting|delay|postpone|hold off|pause|hold back|be patient)\b/.test(t)) return 'wait';
+      if (/\b(cut|simplify|reduce|trim|downsize|scale back|remove)\b/.test(t)) return 'simplify';
+      if (/\b(stay|staying|continue|keep|persist|remain|stick with)\b/.test(t)) return 'persist';
+      if (/\b(marry|marriage|commit|trust|partner|join|date|dating|reconcile|forgive|propose|collaborate|team up)\b/.test(t)) return 'connect';
+      return 'act';
+    }
+    function score(cat) {
+      if (cat === decision) return 3;
+      var table = {
+        act: { connect: 1, persist: 1, simplify: 0 },
+        withdraw: { cut: 2, yield: 1, wait: 0, prepare: 0 },
+        wait: { prepare: 2, yield: 2, simplify: 1 },
+        simplify: { cut: 2, prepare: 2, wait: 1, withdraw: 1 },
+        persist: { act: 1, connect: 1 },
+        connect: { act: 2, yield: 1, persist: 1 }
+      };
+      var row = table[cat] || {};
+      if (Object.prototype.hasOwnProperty.call(row, decision)) return row[decision];
+      return cat === 'simplify' ? 0 : -2;
+    }
+    function secondPerson(s) {
+      return String(s || '')
+        .replace(/[?.!]+$/g, '')
+        .replace(/\bmyself\b/g, 'yourself')
+        .replace(/\bmy\b/g, 'your')
+        .replace(/\bmine\b/g, 'yours')
+        .replace(/\bme\b/g, 'you')
+        .replace(/\bi'm\b|\bi am\b/g, 'you are')
+        .replace(/\bwe\b/g, 'you')
+        .replace(/\bour\b/g, 'your')
+        .replace(/\bus\b/g, 'you')
+        .replace(/\s+/g, ' ').trim();
+    }
+
+    // A second, concise direction from the governing moving line.
+    function detail() {
+      if (lineAdvice && lc(lineAdvice) !== lc(base)) return lineAdvice;
+      return base;
+    }
+    function add(head, extra) {
+      if (!extra) return head;
+      var joined = head + ', and ' + lc(clean(extra));
+      return joined.length <= 145 ? joined : head;
+    }
+
+    var first = '';
+    var launched = /\b(launch|launching|start|starting|ship|release|publish|announce|go live|open)\b/.test(q);
+    var reducing = /\b(cut|cutting|simplify|simplifying|trim|reduce|scale back|downsize|smaller|minimal)\b/.test(q);
+    var aboutScope = reducing && (/\b(scope|features|budget|costs|expenses)\b/.test(q) || launched);
+
+    if (launched && aboutScope && !/\bor not\b/.test(q)) {
+      var verb = /\blaunch/.test(q) ? 'launch' : /\b(release|publish|ship)\b/.test(q) ? 'release it' : 'start';
+      var cutPhrase = /\bscope\b/.test(q) ? 'Cut scope first' : 'Simplify first';
+      if (decision === 'withdraw') first = 'Hold off on launching and reduce your commitments until conditions improve';
+      else if (decision === 'wait' || decision === 'prepare') first = cutPhrase + ' and wait to ' + verb + ' until you are fully prepared';
+      else if (decision === 'act') first = uc(verb) + ' now with the core version and improve it afterward';
+      else if (decision === 'cut') first = cutPhrase + ' by removing the main obstacle, then ' + verb;
+      else first = cutPhrase + ', then ' + verb;
+    } else if (!q) {
+      // Without a question, combine the main instruction with the governing change.
+      first = base;
+      if (lineAdvice && lc(lineAdvice) !== lc(base)) first = add(base, lineAdvice);
+      if (first === base && lineAdvice && lc(lineAdvice) !== lc(base)) first = lineAdvice;
+    } else {
+      var choice = q.match(/^(?:should|shall|could|do|can|would|must)\s+(?:i|we)\s+(.+?)\s+or\s+(?:should\s+(?:i|we)\s+)?(.+?)[?.!]*$/);
+      if (!choice) choice = q.match(/^(?:is it better to|would it be better to)\s+(.+?)\s+or\s+(.+?)[?.!]*$/);
+      var yes = q.match(/^(should|shall|can|could|would|must)\s+(?:i|we)\s+(.+?)[?.!]*$/);
+
+      if (choice && choice[1].length <= 80 && choice[2].length <= 80 && choice[2] !== 'not') {
+        var a = secondPerson(choice[1]);
+        var b = secondPerson(choice[2]);
+        var sa = score(category(a)), sb = score(category(b));
+        if (sa === sb) {
+          first = add(base, lineAdvice && lc(lineAdvice) !== lc(base) ? lineAdvice : '');
+        } else {
+          var chosen = uc(sa > sb ? a : b);
+          var chosenCat = category(chosen);
+          if (chosenCat === 'withdraw' && decision === 'withdraw') first = chosen;
+          else first = add(chosen, detail());
+        }
+      } else if (/\b(avoid|risks?|dangers?|watch out|warnings?|mistakes?|pitfalls?|afraid|worry|worried)\b/.test(q)) {
+        var avoids = {
+          act: 'Avoid spending more time deliberating instead of starting',
+          wait: 'Avoid forcing a decision before the necessary conditions are in place',
+          prepare: 'Avoid committing before you have finished preparing',
+          simplify: 'Avoid adding new commitments or unnecessary extras',
+          yield: 'Avoid insisting on controlling the outcome',
+          persist: 'Avoid abandoning your course over a temporary setback',
+          cut: 'Avoid tolerating the problem just to keep the peace',
+          withdraw: 'Avoid wasting more energy on a fight you cannot win',
+          connect: 'Avoid making this decision without consulting the people involved'
+        };
+        first = avoids[decision] || avoids.prepare;
+        if (lineAdvice && lc(lineAdvice) !== lc(first)) first = add(first, lineAdvice);
+      } else if (/^when\b|\b(how soon|how long|right time|good time|timing)\b/.test(q)) {
+        if (decision === 'act' || decision === 'connect') first = add('Move now', detail());
+        else if (decision === 'withdraw') first = add('Step back now', detail() !== base ? detail() : '');
+        else if (decision === 'persist') first = add('Keep going at a steady pace', detail() !== base ? detail() : '');
+        else if (decision === 'cut' || decision === 'simplify') first = p.kingWen === 6 ? 'Raise the issue now only if you are ready to settle it through compromise' : add('Address the unnecessary or obstructive parts now', detail() !== base ? detail() : '');
+        else first = add('Wait for clearer conditions', detail());
+      } else if (yes) {
+        var prop = secondPerson(yes[2].replace(/\s+or not$/, ''));
+        var pc = category(prop);
+        var sc = score(pc);
+        var usable = prop.length > 0 && prop.length <= 75 && !/^(not|never)\b/.test(prop) && !/\bi\b/.test(prop);
+        if (!usable) first = base;
+        else if (sc >= 2) first = add('Yes, ' + prop, detail());
+        else if (sc === 1) first = add('Yes, but proceed gradually to ' + prop, '') ;
+        else if (sc === 0) first = add('Before you decide to ' + prop, '') ;
+        else if (decision === 'withdraw' || decision === 'cut') first = 'No, do not ' + prop + ' under these conditions';
+        else {
+              first = 'Do not ' + prop + ' yet';
+              var interim = lineAdvice || base;
+              if ((first + ', and meanwhile ' + lc(interim)).length <= 125) first += ', and meanwhile ' + lc(interim);
+            }
+
+        if (usable && sc === 1) {
+          // "proceed gradually to take..." is awkward; use a simpler conditional answer.
+          first = add(uc(prop) + ' only if you can move gradually', detail());
+          if (first.indexOf(detail()) < 0) first = uc(prop) + ' only if you can move gradually';
+        }
+        if (usable && sc === 0) {
+          first = uc(base) + ', then reconsider whether to ' + prop;
+          if (first.length > 150) first = base;
+        }
+      } else if (/^(will|is|are|am|do|does|did|has|have|was|were|can|could|would)\b/.test(q)) {
+        var lead = {
+          act: 'Yes, conditions favor progress',
+          connect: 'It can work if both sides communicate openly',
+          persist: 'Expect progress, though not immediately',
+          withdraw: 'Do not count on a favorable result right now',
+          simplify: 'It can work once you simplify',
+          cut: 'It depends on resolving the underlying problem first',
+          wait: 'It is too early to count on a result',
+          prepare: 'It is possible, but only after more preparation',
+          yield: 'It depends on how willing you are to adapt'
+        };
+        first = (lead[decision] || lead.prepare) + ', so ' + lc(detail());
+        if (first.length > 150) first = (lead[decision] || lead.prepare) + ', so ' + lc(base);
+        if (first.length > 150) first = base;
+      } else {
+        var prefix = '';
+        if (/\b(love|lover|relationship|partner|marriage|married|boyfriend|girlfriend|husband|wife|dating|romance|crush|friendship|friend)\b/.test(q)) prefix = 'In this relationship, ';
+        else if (/\b(money|financial|finances|invest|investment|debt|salary|budget|buy|buying|sell|savings|wealth)\b/.test(q)) prefix = 'With your money, ';
+        else if (/\b(job|career|work|boss|business|company|team|project|profession|colleague|launch)\b/.test(q)) prefix = launched ? 'For your launch or new start, ' : 'At work, ';
+        else if (/\b(health|healthy|sleep|stress|stressed|tired|burnout|body|heal|healing|anxiety)\b/.test(q)) prefix = 'To protect your wellbeing, ';
+        else if (/\b(family|children|child|son|daughter|parents|mother|father|home)\b/.test(q)) prefix = 'At home, ';
+        first = prefix ? prefix + lc(base) : base;
+        if (lineAdvice && lc(lineAdvice) !== lc(base)) {
+          var combined = add(first, lineAdvice);
+          first = combined !== first ? combined : first;
+        }
+      }
+    }
+
+    // If the moving-line instruction has not appeared yet, include the related context only once.
+    first = clean(uc(first));
+    var result = first + '; ' + lc(clean(tail)) + '.';
+    if (result === p.image || (rel && result === rel.image) || result.indexOf(clean(p.image)) >= 0) {
+      result = uc(clean(p.advice)) + '; ' + lc(clean(rel ? rel.outlook : reasons.prepare)) + '.';
+    }
+    return result;
+  }
   function structuralSynthesis(r) {
     var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear), g = C.readingGuidance(r);
     var hasMoving = r.movingLines.length > 0;
@@ -601,7 +839,7 @@
     }
 
     out.push('**The situation — #' + p.kingWen + ' ' + p.modern.name + ' (' + p.modern.pinyin + ')**');
-    out.push(p.modern.essence + ' ' + p.modern.reading);
+    out.push(p.modern.reading);
 
     if (hasMoving) {
       out.push('\n**What is shifting**');
@@ -614,15 +852,13 @@
         });
       }
       out.push('\n**Where it leads — #' + rel.kingWen + ' ' + rel.modern.name + ' (' + rel.modern.pinyin + ')**');
-      out.push(rel.modern.essence);
+      out.push(rel.modern.advice);
     } else {
       out.push('\n**What is shifting**');
       out.push('No lines are moving, so the situation is steady rather than turning. Work with what is already in front of you instead of waiting for an external shift.');
     }
 
-    var takeaway = (hasMoving && g.lines && g.lines.length === 1)
-      ? p.modern.lines[g.lines[0]]
-      : p.modern.image;
+    var takeaway = modernOracleTakeaway(p.modern, hasMoving ? rel.modern : null, r.movingLines, r.question);
     out.push('\n**Takeaway:** ' + takeaway);
     return out.join('\n');
   }
@@ -647,6 +883,10 @@
 
     if (/nuclear|hidden|core|beneath|underneath|inner/.test(lower)) {
       return 'Beneath the surface sits **#' + nuc.kingWen + ' ' + nuc.modern.name + '** (' + nuc.modern.pinyin + '): ' + nuc.modern.essence + '\n\n' + nuc.modern.reading;
+    }
+
+    if (/^(should|shall|can i|could i|will|would|when|how|what should|what do|is it|am i|do i|does)\b/i.test(q.trim())) {
+      return modernOracleTakeaway(p.modern, hasMoving ? rel.modern : null, r.movingLines, q);
     }
 
     if (/relat|future|outcome|next|where|lead|end|result|horizon/.test(lower)) {
