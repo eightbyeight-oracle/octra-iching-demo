@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="washi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>The Book of Changes · Privacy-First Onchain I Ching on Octra</title>
+  <meta name="description" content="A privacy-first artisanal I Ching oracle on Octra: three coins, yarrow stalks or manual casts, layered randomness sealed before a future public beacon round, HFHE encrypted multi-turn AI oracle chat, and Octra Circles hosting." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23b23a2e'/%3E%3Cg fill='%23f6efe1'%3E%3Crect x='6' y='7' width='20' height='3'/%3E%3Crect x='6' y='13' width='8' height='3'/%3E%3Crect x='18' y='13' width='8' height='3'/%3E%3Crect x='6' y='19' width='20' height='3'/%3E%3Crect x='6' y='25' width='8' height='3'/%3E%3Crect x='18' y='25' width='8' height='3'/%3E%3C/g%3E%3C/svg%3E" />
+</head>
+<body class="landing-active">
+  <!-- ======================= LANDING: the classical diagram ======================= -->
+  <div id="landing" class="landing" role="region" aria-label="The I Ching diagram">
+    <button id="cornerBtn" class="corner-btn" aria-label="Open menu" aria-expanded="false" aria-controls="cornerMenu" title="Menu">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="currentColor"><rect x="4" y="5" width="16" height="2.2" rx="1"/><rect x="4" y="11" width="16" height="2.2" rx="1"/><rect x="4" y="17" width="16" height="2.2" rx="1"/></g></svg>
+    </button>
+    <nav id="cornerMenu" class="corner-menu" hidden aria-label="Menu">
+      <button data-go="cast">Prepare a cast</button>
+      <button data-go="library">64 Hexagrams</button>
+      <button data-go="journal">Journal</button>
+      <button data-go="onchain">Octra</button>
+      <button data-go="about">About</button>
+      <button id="cornerTheme">Light / midnight ink</button>
+      <label class="corner-opt"><input type="checkbox" id="voiceTranscribeOpt" /> Transcribe spoken questions <span>(may use your browser's speech service, which can send audio to the cloud)</span></label>
+      <p class="corner-offer" id="cornerOffer"></p>
+    </nav>
+    <div id="diagramWrap" class="diagram-wrap" tabindex="0" role="button" aria-label="The I Ching. Tap or press Enter to cast. Hold or hold Space to speak your question. Swipe, drag, or press Arrow Up to write your question." aria-describedby="landingHint">
+      <svg id="diagram" class="diagram" viewBox="0 0 800 800" aria-hidden="true"></svg>
+    </div>
+    <p id="landingHint" class="landing-hint">Touch the circle to cast <span aria-hidden="true">·</span> hold to speak <span aria-hidden="true">·</span> swipe to write</p>
+    <p id="landingStatus" class="landing-status" aria-live="polite"></p>
+
+    <div id="chatSheet" class="chat-sheet" hidden aria-label="Write your question">
+      <div class="chat-sheet-grip" aria-hidden="true"></div>
+      <div id="chatContinuedHead" class="chat-continued-head" hidden>
+        <button type="button" class="linkish" id="chatSheetToggle" aria-expanded="true" aria-controls="chatSheetLog">Your conversation with the oracle</button>
+      </div>
+      <p class="chat-sheet-lead" id="chatSheetLead">Write what you wish to ask, or send an empty page and keep the question in your mind's eye.</p>
+      <div id="chatSheetLog" class="chat-sheet-log" hidden aria-live="polite"></div>
+      <div id="chatSheetNotice" class="chat-sheet-notice" hidden></div>
+      <form id="chatSheetForm" class="chat-sheet-form">
+        <textarea id="chatSheetInput" rows="2" maxlength="400" placeholder="The question in your mind's eye…"></textarea>
+        <button type="submit" class="primary" id="chatSheetSend">Send</button>
+      </form>
+      <button type="button" class="linkish" id="chatSheetClose">Return to the circle</button>
+    </div>
+
+    <div id="offerSheet" class="offer-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="offerTitle">
+      <h2 id="offerTitle">The free casts have been given</h2>
+      <p class="hint">Your gesture is kept. Choose quietly how to continue; nothing is asked before the circle.</p>
+      <div class="offer-choices">
+        <button class="offer-choice" data-offer="fee"><strong>Cast this once</strong><span id="offerFeePrice"></span></button>
+        <button class="offer-choice" data-offer="pack100"><strong>A pack of 100 casts</strong><span id="offerPack100"></span></button>
+        <button class="offer-choice" data-offer="pack1000"><strong>A pack of 1000 casts</strong><span id="offerPack1000"></span></button>
+        <button class="offer-choice" data-offer="month"><strong>Become a Keeper</strong><span id="offerMonth"></span></button>
+        <button class="offer-choice" data-offer="year"><strong>Keeper for a year</strong><span id="offerYear"></span></button>
+      </div>
+      <p class="hint" id="offerStatus"></p>
+      <button type="button" class="linkish" id="offerClose">Not now</button>
+    </div>
+  </div>
+
+  <header class="top">
+    <div class="brand">
+      <span class="seal" aria-hidden="true">易</span>
+      <div>
+        <h1>The Book of Changes</h1>
+        <p class="tag">Cast with care. Encrypted end-to-end on Octra.</p>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button data-view="cast" class="active">Cast</button>
+      <button data-view="library">64 Hexagrams</button>
+      <button data-view="journal">Journal</button>
+      <button data-view="onchain">Octra</button>
+      <button data-view="about">About</button>
+    </nav>
+    <button id="themeToggle" class="ghost" title="Toggle midnight ink">◐</button>
+  </header>
+
+  <main>
+    <!-- ======================= CAST ======================= -->
+    <section id="view-cast" class="view active">
+      <div class="layout">
+        <aside class="panel ritual">
+          <h2>Prepare</h2>
+          <label class="field">
+            <span>Your question <em>(optional · encrypted locally)</em></span>
+            <textarea id="question" rows="3" maxlength="400" placeholder="How might I approach…?"></textarea>
+          </label>
+          <div id="privacyBadge" class="privacy-bar" aria-live="polite">
+            <span class="priv-dot" aria-hidden="true"></span>
+            <span id="privacyText">Your question is sealed on this device before anything leaves it</span>
+          </div>
+          <details class="guidance">
+            <summary>How to frame a question</summary>
+            <ul>
+              <li>Prefer open questions: “How might I…”, “What should I understand about…”, “What is the tendency of…”.</li>
+              <li>Yes/no questions flatten a reading that speaks in situations and tendencies. Try “What is at stake if I…?”</li>
+              <li>Name the situation and your part in it. One question at a time.</li>
+              <li>Hold the question in mind while the lines are cast.</li>
+            </ul>
+          </details>
+
+          <fieldset class="field">
+            <legend>Method</legend>
+            <div class="seg" id="methodSeg">
+              <button data-method="token" class="active">Tokens</button>
+              <button data-method="coins">Three coins</button>
+              <button data-method="yarrow">Yarrow stalks</button>
+              <button data-method="manual">My own cast</button>
+            </div>
+            <p class="hint" id="methodHint"></p>
+            <div class="token-explain" id="tokenExplain">
+              <div class="te-head"><span class="te-kicker">The Token Method</span><span class="te-odds">two tokens for each line</span></div>
+              <ol class="te-beats">
+                <li><span class="tok tok-pol" aria-hidden="true">☯</span><div><strong>First, the polarity token.</strong> It falls yin or yang, an even chance either way. <em>What is this part of your situation?</em></div></li>
+                <li><span class="tok tok-mom" aria-hidden="true">◌</span><div><strong>Then, the momentum token.</strong> It tells whether that part is ready to change. <em>How ready is it to change?</em></div></li>
+              </ol>
+              <p class="te-note">Six lines rise from the ground, each in two quiet beats. As in the old yarrow ritual, <strong>yang is restless and yin holds steady.</strong></p>
+            </div>
+          </fieldset>
+
+          <div class="field sources-note" id="randomField">
+            <span class="sources-title">The sources</span>
+            <p class="hint">Light from a quantum source, a beacon kept by many hands and not yet revealed, and your own moment of stillness are sealed together with your question. How they met is written under <em>How this was cast</em>.</p>
+          </div>
+
+          <div class="field" id="manualField" hidden>
+            <span>Enter your six lines, bottom first</span>
+            <div id="manualLines" class="manual"></div>
+          </div>
+
+          <button id="castBtn" class="primary big">Cast the hexagram</button>
+          <p class="hint center" id="castStatus"></p>
+        </aside>
+
+        <section class="stage" id="stage">
+          <div id="emptyState" class="empty">
+            <div class="empty-fig" aria-hidden="true">
+              <svg viewBox="0 0 120 130" width="120" height="130">
+                <g fill="currentColor" opacity=".18">
+                  <rect x="10" y="8" width="100" height="12" rx="2"/>
+                  <rect x="10" y="29" width="42" height="12" rx="2"/><rect x="68" y="29" width="42" height="12" rx="2"/>
+                  <rect x="10" y="50" width="100" height="12" rx="2"/>
+                  <rect x="10" y="71" width="42" height="12" rx="2"/><rect x="68" y="71" width="42" height="12" rx="2"/>
+                  <rect x="10" y="92" width="100" height="12" rx="2"/>
+                  <rect x="10" y="113" width="42" height="12" rx="2"/><rect x="68" y="113" width="42" height="12" rx="2"/>
+                </g>
+              </svg>
+            </div>
+            <p>Settle your question, choose a method, and cast.<br />Lines appear from the bottom up, as the hexagram is built.</p>
+          </div>
+
+          <div id="casting" class="casting" hidden>
+            <div class="cast-cols">
+              <div class="cast-col">
+                <div class="col-label">Primary</div>
+                <div id="animFigure" class="figure big-fig"></div>
+              </div>
+              <div class="cast-col" id="animRelCol" hidden>
+                <div class="col-label">Relating</div>
+                <div id="animRelating" class="figure big-fig"></div>
+              </div>
+            </div>
+            <ol id="tossLog" class="toss-log"></ol>
+          </div>
+
+          <article id="reading" class="reading" hidden></article>
+        </section>
+      </div>
+    </section>
+
+    <!-- ======================= LIBRARY ======================= -->
+    <section id="view-library" class="view">
+      <div class="lib-head">
+        <h2>The sixty-four hexagrams</h2>
+        <div class="seg small" id="libOrder">
+          <button data-order="kingwen" class="active">King Wen order</button>
+          <button data-order="binary">Binary order (Hessle index)</button>
+        </div>
+      </div>
+      <div id="libGrid" class="lib-grid"></div>
+      <article id="libDetail" class="reading lib-detail" hidden></article>
+    </section>
+
+    <!-- ======================= JOURNAL ======================= -->
+    <section id="view-journal" class="view">
+      <div class="lib-head">
+        <h2>Reading journal</h2>
+        <div class="row">
+          <button id="exportJson" class="ghost">Export JSON</button>
+          <button id="exportMd" class="ghost">Export Markdown</button>
+          <button id="clearJournal" class="ghost danger">Clear</button>
+        </div>
+      </div>
+      <p class="hint">Saved only in this browser (or inside your sealed Octra Circle session).</p>
+      <div id="journalList" class="journal"></div>
+    </section>
+
+    <!-- ======================= ONCHAIN (OCTRA) ======================= -->
+    <section id="view-onchain" class="view">
+      <h2>Octra onchain oracle <span class="pill">AML + Circles · HFHE</span></h2>
+      <p class="lede">Wired to <code>IChingOracle.aml</code> (verified OCTB bytecode) and Octra Circles (<code>oct://</code>). Inside WebCLI’s Circles browser, wallet and FHE calls route through <code>window.OctraCircle</code>; outside WebCLI, actions run in local zero-plaintext simulation with the same SVG receipt format.</p>
+      <div class="grid2">
+        <div class="panel">
+          <h3>Octra Wallet &amp; Network</h3>
+          <div class="row">
+            <button id="connectBtn" class="primary">Connect Octra wallet</button>
+            <span id="walletState" class="hint">Not connected</span>
+          </div>
+          <label class="field">
+            <span>Network</span>
+            <select id="octraNetwork">
+              <option value="devnet">Octra Devnet (https://devnet.octrascan.io/rpc)</option>
+              <option value="mainnet">Octra Mainnet (https://octra.network/rpc)</option>
+            </select>
+          </label>
+          <label class="field"><span>Program address (<code>IChingOracle.aml</code>)</span><input id="contractAddr" placeholder="oct… (leave empty for local simulation)" /></label>
+          <label class="field"><span>Circle URI (<code>oct://</code>)</span><input id="circleUri" placeholder="oct://circle-id/index.html" /></label>
+        </div>
+        <div class="panel">
+          <h3>Sealed Onchain Cast</h3>
+          <p class="hint">Calls <code>commit_cast(method, commitment, target_round, encrypted_question_b64, circle_override)</code>, then <code>reveal_cast(...)</code> once the committed future drand round is published. The first 3 casts are free; after that a cast uses a prepaid credit, or 64 OCT (placeholder), and Keepers cast without limit. Opens a sealed HFHE session.</p>
+          <div class="row">
+            <button id="onchainCast" class="primary">Cast &amp; open sealed session</button>
+            <span id="onchainStatus" class="hint"></span>
+          </div>
+          <div id="receipt" class="receipt"></div>
+        </div>
+        <div class="panel">
+          <h3>OCT Subscription Pass</h3>
+          <p class="hint">Epoch-based pass for unlimited casts and confidential multi-turn AI oracle sessions. Calls <code>subscribe_monthly()</code> (<code>5 OCT</code>) or <code>subscribe_annual()</code> (<code>45 OCT</code>).</p>
+          <div class="row">
+            <button id="subMonthly" class="ghost">Monthly · 5 OCT</button>
+            <button id="subAnnual" class="ghost">Annual · 45 OCT</button>
+          </div>
+          <p id="subStatus" class="hint"></p>
+        </div>
+        <div class="panel">
+          <h3>Tip the Oracle (OCT)</h3>
+          <label class="field"><span>Amount (OCT · 1 OCT = 1,000,000 OU)</span><input id="tipAmount" type="number" min="0" step="0.1" value="1.0" /></label>
+          <label class="field"><span>Memo (hashed client-side before <code>tip()</code>)</span><input id="tipMessage" maxlength="140" placeholder="With gratitude" /></label>
+          <button id="tipBtn" class="ghost">Send OCT tip</button>
+          <p id="tipStatus" class="hint"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= ABOUT ======================= -->
+    <section id="view-about" class="view prose">
+      <h2>About</h2>
+      <p>The layout of a reading follows Erwin Hessle’s <a href="https://www.erwinhessle.com/resources/chingdiv.php" target="_blank" rel="noopener">Random I Ching Divination</a>: the primary hexagram with its Judgement and Image, the moving lines, then “Changing to…” and the relating hexagram, plus an optional coin-by-coin derivation table (inscribed = 2, plain = 3, bottom to top).</p>
+      <h3>Octra, HFHE &amp; Circles</h3>
+      <p>This oracle targets the <strong>Octra</strong> network: an <strong>AML</strong> entry program (<code>IChingOracle.aml</code>, compiled to verified OCTB bytecode) handles OCT payments, subscriptions, tips, layered commit-reveal casting, and onchain SVG receipts, while an <strong>Octra Circle</strong> (<code>oct://</code>) hosts the zero-dependency sealed frontend and encrypted multi-turn AI oracle session so neither the operator nor any server sees your plaintext question.</p>
+      <h3>Texts</h3>
+      <p>Hessle’s pages show the Wilhelm/Baynes English translation and carry “© Copyright 2006–2026 Erwin Hessle”, with no open license. That translation is still under copyright, so this prototype uses James Legge’s 1882 translation (<em>The Yî King</em>, Sacred Books of the East vol. XVI), which is in the public domain. Hexagram names, English titles and the Wilhelm/Baynes page references follow Hessle’s index. A licensed Wilhelm/Baynes text can replace the Legge text in the data file without code changes.</p>
+      <h3>Randomness</h3>
+      <p>Each cast is sealed from several independent sources before a future drand beacon round exists: light from a quantum source, your own moment of stillness, a fingerprint of your question, and a hidden salt. When that round is published, its signature joins the seal to form the seed. On Octra, <code>IChingOracle.aml</code> checks the commitment on reveal; the beacon's signature is checked in the browser. The details wait under <em>How this was cast</em>.</p>
+      <h3>Methods</h3>
+      <p>Three coins give 6, 7, 8, 9 with odds 1:3:3:1 (inscribed = 2, plain = 3). Yarrow stalks give 1:5:7:3. Manual entry records a cast you made with real coins or stalks.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Texts: James Legge (1882), public domain · Structure after Erwin Hessle · Powered by Octra AML + Circles</span>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/noble-bls12-381.min.js"></script>
+  <script src="data.js"></script>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+  <script src="landing.js"></script>
+</body>
+</html>

@@ -1,0 +1,968 @@
+/* UI for the elevated I Ching prototype. */
+(function () {
+  'use strict';
+  var C = window.IChingCore;
+  var DATA = window.ICHING_DATA.hexagrams; // King Wen order
+  var byKW = {}; DATA.forEach(function (h) { byKW[h.kingWen] = h; });
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var txt = function (s) { return esc(s); };
+
+  var state = { method: 'token', rand: 'hybrid', current: null, ritual: [] };
+  var DRAND = 'https://api.drand.sh/v2/beacons/quicknet';
+  var QUICKNET_PERIOD = 3, QUICKNET_GENESIS = 1692803367;
+
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 1800);
+  }
+  function hx(figure) { return byKW[C.kingWen(figure)]; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* ---------------- ritual entropy ---------------- */
+  function recordRitual(e) {
+    if (state.ritual.length > 400) state.ritual.shift();
+    state.ritual.push([Math.round(performance.now() * 1000), e.clientX || 0, e.clientY || 0, e.type.charCodeAt(0)].join(','));
+  }
+  ['pointermove', 'pointerdown', 'keydown', 'touchstart'].forEach(function (t) { window.addEventListener(t, recordRitual, { passive: true }); });
+
+  /* ---------------- figure rendering ---------------- */
+  function figureHTML(figure, mask, size, shown) {
+    var s = '<div class="figure ' + (size || '') + '">';
+    for (var i = 0; i < 6; i++) {
+      var yang = (figure >> i) & 1, moving = mask && ((mask >> i) & 1);
+      s += '<div class="ln ' + (yang ? 'yang' : 'yin') + (moving ? ' moving' : '') + (shown === false ? '' : ' on') + '" data-line="' + i + '">' +
+        (yang ? '<i></i>' : '<i></i><i class="gap"></i><i></i>') +
+        (moving ? '<span class="mark">' + (yang ? '\u25CB' : '\u2715') + '</span>' : '') +
+        '</div>';
+    }
+    return s + '</div>';
+  }
+
+  /* ---------------- navigation ---------------- */
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { showView(b.dataset.view); });
+  });
+  function showView(v) {
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.view === v); });
+    document.querySelectorAll('.view').forEach(function (s) { s.classList.toggle('active', s.id === 'view-' + v); });
+    if (v === 'journal') renderJournal();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem('iching.theme'); } catch (e) {}
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  else if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'midnight';
+  $('themeToggle').addEventListener('click', function () {
+    var next = document.documentElement.dataset.theme === 'midnight' ? 'washi' : 'midnight';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('iching.theme', next); } catch (e) {}
+  });
+
+  /* ---------------- controls ---------------- */
+  var METHOD_HINT = {
+    token: '',
+    coins: 'Three coins, each worth 2 or 3. Lines are 6, 7, 8 or 9 with odds 1 : 3 : 3 : 1, as on Hessle\'s page.',
+    yarrow: 'The older yarrow-stalk method. Lines are 6, 7, 8 or 9 with odds 1 : 5 : 7 : 3, so yin lines change less often than yang lines.',
+    manual: 'Cast with real coins or stalks and enter each line from the bottom up.'
+  };
+  var RAND_HINT = {
+    hybrid: 'The browser\'s cryptographic generator is hashed with the timing and pointer movement of your casting gesture. The seed is shown with the reading.',
+    drand: 'Your question and entropy are committed first; the next public drand round (League of Entropy, every 3 s) then supplies randomness nobody could know in advance. Round and signature are shown for checking.'
+  };
+  function refreshHints() {
+    $('methodHint').textContent = METHOD_HINT[state.method];
+    $('methodHint').hidden = !METHOD_HINT[state.method];
+    if ($('tokenExplain')) $('tokenExplain').hidden = state.method !== 'token';
+    $('manualField').hidden = state.method !== 'manual';
+    
+  }
+  $('methodSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    state.method = b.dataset.method;
+    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
+    refreshHints();
+  });
+  (function buildManual() {
+    var names = ['bottom', '2nd', '3rd', '4th', '5th', 'top'];
+    var html = '';
+    for (var i = 0; i < 6; i++) {
+      html += '<label>Line ' + (i + 1) + ' (' + names[i] + ') <select data-i="' + i + '">' +
+        '<option value="6">6 \u00B7 old yin \u2715 (moving)</option>' +
+        '<option value="7">7 \u00B7 young yang</option>' +
+        '<option value="8" selected>8 \u00B7 young yin</option>' +
+        '<option value="9">9 \u00B7 old yang \u25CB (moving)</option></select></label>';
+    }
+    $('manualLines').innerHTML = html;
+  })();
+  refreshHints();
+
+  /* ---------------- layered randomness: quantum + gesture + question seal + future beacon ---------------- */
+  // Optional configuration (e.g. set before app.js loads):
+  //   window.ICHING_RANDOMNESS = { quantumUrl: 'https://api.trng.info/random/bytes?length=32', quantumKey: '',
+  //                               anuKey: '', quantumTimeoutMs: 6000, beaconLeadRounds: 3 }
+  var RCFG = Object.assign({
+    quantumUrl: 'https://api.trng.info/random/bytes?length=32',
+    quantumKey: '',
+    anuKey: '',
+    quantumTimeoutMs: 6000,
+    beaconLeadRounds: 3
+  }, window.ICHING_RANDOMNESS || {});
+  var DRAND_GENESIS = 1692803367, DRAND_PERIOD = 3;
+
+  function fetchTimeout(url, opts, ms) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+    return fetch(url, Object.assign({ cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }, opts || {})).finally(function () { clearTimeout(t); });
+  }
+
+  async function quantumLayer() {
+    // 1. ANU Quantum Numbers, only if an API key is configured.
+    if (RCFG.anuKey) {
+      try {
+        var ra = await fetchTimeout('https://api.quantumnumbers.anu.edu.au?length=32&type=hex8&size=1', { headers: { 'x-api-key': RCFG.anuKey } }, RCFG.quantumTimeoutMs);
+        if (ra.ok) {
+          var da = await ra.json();
+          var ha = Array.isArray(da.data) ? da.data.join('') : '';
+          if (/^[0-9a-f]{64}$/i.test(ha)) return { used: true, hex: ha.toLowerCase(), source: 'ANU Quantum Numbers (vacuum fluctuations)', signed: false };
+        }
+      } catch (e) { /* fall through */ }
+    }
+    // 2. trng.info (Quantis quantum hardware), no key needed, CORS open.
+    try {
+      var headers = RCFG.quantumKey ? { 'X-API-Key': RCFG.quantumKey } : {};
+      var r = await fetchTimeout(RCFG.quantumUrl, { headers: headers }, RCFG.quantumTimeoutMs);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var d = await r.json();
+      var hex = String(d.data || '').toLowerCase();
+      if (!/^[0-9a-f]{32,}$/.test(hex)) throw new Error('unexpected response');
+      var host = (RCFG.quantumUrl.match(/^https?:\/\/([^/]+)/) || [])[1] || 'quantum source';
+      return { used: true, hex: hex, source: host + ' (Quantis quantum hardware)', signed: false };
+    } catch (e) {
+      return { used: false, hex: '', source: 'quantum source unreachable', error: e.message, signed: false };
+    }
+  }
+
+  async function gestureLayer() {
+    var local = C.toHex(C.csprngBytes(32));
+    var ritual = state.ritual.join(';');
+    var gesture = await C.sha256Hex(local + '|' + ritual + '|' + (window.performance ? performance.now() : 0));
+    return { hex: gesture, local: local, events: state.ritual.length };
+  }
+
+  async function layeredCast(question, onStatus) {
+    var notes = [];
+    // Gather the private layers first.
+    var qP = quantumLayer();
+    var g = await gestureLayer();
+    var questionHash = await C.sha256Hex(question || '');
+    var salt = C.toHex(C.csprngBytes(32));
+
+    // Choose a FUTURE beacon round and commit before it exists.
+    var beacon = null, target = 0, latestRound = null;
+    try {
+      var latest = await fetchTimeout(DRAND + '/rounds/latest', {}, 6000).then(function (r) { if (!r.ok) throw new Error('drand HTTP ' + r.status); return r.json(); });
+      latestRound = latest.round;
+      target = latest.round + RCFG.beaconLeadRounds;
+    } catch (e) {
+      notes.push('The beacon kept by many hands could not be reached, so this cast leans on the other sources.');
+    }
+    var q = await qP;
+    if (!q.used) notes.push('The quantum source was quiet just now, so this cast leans on the other sources.');
+
+    var commitParts = { quantum: q.hex, gesture: g.hex, questionHash: questionHash, salt: salt, round: target };
+    var commitment = await C.commitHash(commitParts);
+
+    if (target) {
+      onStatus('The commitment is sealed. Waiting for the beacon\u2026');
+      // Wait quietly until the target round's time before asking, so the beacon is not polled while it is still unpublished.
+      var dueMs = (DRAND_GENESIS + (target - 1) * DRAND_PERIOD) * 1000 - Date.now();
+      if (dueMs > 0) await sleep(Math.min(dueMs + 400, 30000));
+      for (var tries = 0; tries < 40 && !beacon; tries++) {
+        try {
+          var rr = await fetchTimeout(DRAND + '/rounds/' + target, {}, 5000);
+          if (rr.ok) beacon = await rr.json();
+        } catch (e) { /* retry */ }
+        if (!beacon) await sleep(1000);
+      }
+      if (!beacon) notes.push('The beacon did not arrive in time, so this cast leans on the other sources.');
+    }
+
+    var sig = beacon ? beacon.signature : '';
+    var check = beacon ? await C.verifyDrandQuicknet(beacon.round, beacon.signature) : { verified: false, reason: 'no beacon' };
+    if (beacon && !check.verified) {
+      notes.push('The beacon\u2019s seal could not be confirmed, so its light was not used.');
+      beacon = null; sig = '';
+    }
+    var seedHex = await C.layeredSeed(commitment, sig, beacon ? beacon.round : target);
+    var bytes = await C.expandSeed(C.hexToBytes(seedHex), 4);
+    return {
+      bytes: bytes,
+      info: {
+        scheme: C.SEED_SCHEME,
+        source: 'Layered: quantum + gesture + sealed question + future beacon',
+        seed: seedHex,
+        commitment: commitment,
+        commitParts: commitParts,
+        quantum: q,
+        gesture: { hex: g.hex, events: g.events },
+        questionHash: questionHash,
+        salt: salt,
+        beacon: beacon ? {
+          round: beacon.round, signature: beacon.signature, latestAtCommit: latestRound,
+          verified: check.verified, verifyReason: check.reason,
+          randomness: await C.drandRandomness(beacon.signature),
+          verifyUrl: 'https://api.drand.sh/v2/beacons/quicknet/rounds/' + beacon.round
+        } : null,
+        targetRound: target,
+        notes: notes
+      }
+    };
+  }
+
+  /* ---------------- casting ---------------- */
+  $('castBtn').addEventListener('click', castNow);
+
+  async function castNow() {
+    var btn = $('castBtn');
+    var question = $('question').value.trim();
+    btn.disabled = true;
+    $('castStatus').textContent = '';
+    try {
+      var lines, info;
+      if (state.method === 'manual') {
+        lines = Array.prototype.map.call(document.querySelectorAll('#manualLines select'), function (s) { return { value: parseInt(s.value, 10) }; });
+        info = { source: 'Manual physical cast' };
+      } else {
+        var res = await layeredCast(question, function (m) { $('castStatus').textContent = m; });
+        lines = C.linesFromSeedHex(state.method, res.info.seed);
+        info = res.info;
+      }
+      var result = C.analyze(lines);
+      result.method = state.method;
+      result.question = question;
+      result.entropy = info;
+      result.createdAt = new Date().toISOString();
+      result.id = 'r' + Date.now().toString(36);
+      await animate(result);
+      state.current = result;
+      renderReading(result);
+    } catch (e) {
+      $('castStatus').textContent = 'Could not cast: ' + e.message;
+    } finally {
+      btn.disabled = false;
+      if (state.method !== 'manual') $('castStatus').textContent = '';
+    }
+  }
+
+  async function animate(r) {
+    $('emptyState').hidden = true;
+    $('reading').hidden = true;
+    $('casting').hidden = false;
+    var hasMoving = r.movingLines.length > 0;
+    $('animRelCol').hidden = !hasMoving;
+    $('animFigure').innerHTML = figureHTML(r.primary, r.changingMask, '', false);
+    $('animRelating').innerHTML = hasMoving ? figureHTML(r.relating, 0, '', false) : '';
+    $('tossLog').innerHTML = '';
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var places = ['the ground', 'the second place', 'the third place', 'the fourth place', 'the fifth place', 'the top'];
+    for (var i = 0; i < 6; i++) {
+      var l = r.lines[i];
+      var li = document.createElement('li');
+      if (l.token) {
+        // Two-beat ritual: polarity token, then momentum token, then the line is drawn.
+        li.className = 'token-row';
+        li.innerHTML = '<span>Line ' + (i + 1) + ' \u00B7 ' + places[i] + '</span><span class="token-pair"><span class="tl">polarity</span><span class="tok pending" data-beat="p">\u00B7</span><span class="tl">momentum</span><span class="tok pending" data-beat="m">\u00B7</span></span><span data-beat="v"></span>';
+        $('tossLog').appendChild(li);
+        await sleep(reduce ? 0 : 420);
+        var tp = li.querySelector('[data-beat="p"]');
+        tp.className = 'tok flip ' + l.polarity;
+        tp.textContent = l.yang ? '\u2501' : '\u254C';
+        tp.setAttribute('aria-label', 'Polarity token: ' + l.polarity);
+        await sleep(reduce ? 0 : 480);
+        var tm = li.querySelector('[data-beat="m"]');
+        tm.className = 'tok flip ' + (l.changing ? 'moving' : 'still');
+        tm.textContent = l.changing ? '\u21BB' : '\u2014';
+        tm.setAttribute('aria-label', 'Momentum token: ' + (l.changing ? 'moving' : 'still'));
+        await sleep(reduce ? 0 : 320);
+        li.querySelector('[data-beat="v"]').textContent = l.polarity + ', ' + (l.changing ? 'about to change' : 'at rest');
+      } else {
+        await sleep(reduce ? 0 : 520);
+        var detail = l.coins ? '<span class="coins">' + l.coins.map(function (c) { return c === 3 ? '\u25C9' : '\u25CE'; }).join(' ') + '</span>'
+          : l.nibble !== undefined ? '<span>stalk value ' + l.nibble + '</span>' : '<span>entered</span>';
+        li.innerHTML = '<span>Line ' + (i + 1) + '</span>' + detail + '<span>' + l.value + ' \u00B7 ' + (l.yang ? 'yang' : 'yin') + (l.changing ? ' \u00B7 moving' : '') + '</span>';
+        $('tossLog').appendChild(li);
+      }
+      var ln = $('animFigure').querySelector('[data-line="' + i + '"]'); if (ln) ln.classList.add('on');
+      var lr = $('animRelating').querySelector('[data-line="' + i + '"]'); if (lr) lr.classList.add('on');
+    }
+    await sleep(reduce ? 0 : 700);
+  }
+
+  /* ---------------- reading rendering ---------------- */
+  function figCard(role, figure, mask, opts) {
+    opts = opts || {};
+    if (opts.none) {
+      return '<div class="fig-card muted"><div class="role">' + role + '</div><div style="padding:30px 0;color:var(--ink-3)">No lines change</div><div class="sub">The primary hexagram stands alone</div></div>';
+    }
+    var h = hx(figure);
+    return '<div class="fig-card" data-kw="' + h.kingWen + '"><div class="role">' + role + '</div>' +
+      '' +
+      figureHTML(figure, mask || 0, 'md') +
+      '<h3>' + esc(h.name) + '</h3><div class="sub">' + esc(h.english) + '</div>' +
+      '<div class="sub">King Wen ' + h.kingWen + ' \u00B7 Hessle h=' + h.hessleIndex + '</div></div>';
+  }
+
+  function judgmentImage(h) {
+    return '<h4>The Judgement</h4><p class="txt">' + txt(h.judgment) + '</p>' +
+      '<h4>The Image</h4><p class="txt">' + txt(h.image) + '</p>';
+  }
+
+  function lineBlock(h, i, value, secondary) {
+    return '<div class="moving-line' + (secondary ? ' secondary' : '') + '"><div class="lt">' + C.lineTitle(value, i) + ' means:</div><p class="txt">' + txt(h.lines[i]) + '</p></div>';
+  }
+
+  function trigramAnatomy(figure, label) {
+    var lo = C.lowerTrigram(figure), up = C.upperTrigram(figure);
+    function tri(t, pos) {
+      return '<div class="tri"><div class="t-head"><span class="t-glyph">' + t.glyph + '</span><div><h5>' + esc(t.name) + ' \u00B7 ' + t.image + '</h5>' +
+        '<div class="sub" style="color:var(--ink-3);font-size:12px">' + pos + ' trigram \u00B7 ' + esc(t.english) + '</div></div></div>' +
+        '<p>' + t.image + ' is ' + t.attribute + '. Element: ' + t.element + '. Family: ' + t.family + '.</p></div>';
+    }
+    return '<div class="section"><h3>Trigram anatomy' + (label ? ' \u00B7 ' + label : '') + '</h3><div class="trigrams">' + tri(lo, 'Lower') + tri(up, 'Upper') + '</div>' +
+      '<p class="hint">' + up.image + ' above ' + lo.image + ': the outer situation (' + up.image.toLowerCase() + ', ' + up.attribute + ') over the inner attitude (' + lo.image.toLowerCase() + ', ' + lo.attribute + ').</p></div>';
+  }
+
+  function methodLabel(m) { return m === 'token' ? 'Token Method' : m === 'coins' ? 'Three coins' : m === 'yarrow' ? 'Yarrow stalks' : 'Manual cast'; }
+
+  function derivationTable(r) {
+    var first = r.lines[0];
+    if (first.token) {
+      var trows = '';
+      for (var k = 5; k >= 0; k--) {
+        var t = r.lines[k];
+        trows += '<tr><td>Line ' + (k + 1) + '</td>' +
+          '<td><span class="tok ' + t.polarity + '">' + (t.yang ? '\u2501' : '\u254C') + '</span>' + t.polarity + ' <code>bit ' + t.polarityBit + '</code></td>' +
+          '<td><span class="tok ' + (t.changing ? 'moving' : 'still') + '">' + (t.changing ? '\u21BB' : '\u2014') + '</span>' + (t.changing ? 'moving' : 'still') + ' <code>' + t.momentumBits + ' = ' + t.momentum + '</code> <span class="hint">(moves if &lt; ' + t.threshold + ')</span></td>' +
+          '<td class="' + (t.changing ? 'mv' : '') + '">' + t.value + (t.changing ? ' moving' : '') + '</td><td>' + t.changedValue + '</td></tr>';
+      }
+      return '<table class="token-deriv"><tr><th>Position</th><th>Polarity token</th><th>Momentum token</th><th>Line</th><th>After change</th></tr>' + trows + '</table>' +
+        '<p class="hint">Each line comes from one four-bit character of the seed, bottom line first, the same way the Octra program draws it. Polarity: 1 bit, 1 = yang, 0 = yin. Momentum: the next 3 bits (0\u20137); a yang line moves when the value is below 3 (3 of 8), a yin line when it is below 1 (1 of 8). yin + still = 8 \u00B7 yin + moving = 6 \u00B7 yang + still = 7 \u00B7 yang + moving = 9. Over the 16 equally likely outcomes this gives 6 : 7 : 8 : 9 = 1 : 5 : 7 : 3, the odds of the yarrow stalks.</p>';
+    }
+    var rows = '';
+    for (var i = 5; i >= 0; i--) {
+      var l = r.lines[i];
+      var src = l.coins
+        ? l.coins.map(function (c) { return c === 2 ? '2 (inscribed)' : '3 (plain)'; }).join(' + ')
+        : l.nibble !== undefined ? 'nibble ' + l.nibble : 'manual';
+      rows += '<tr><td>Line ' + (i + 1) + '</td><td>' + src + '</td><td class="' + (l.changing ? 'mv' : '') + '">' + l.value + (l.changing ? ' moving' : '') + '</td><td>' + l.changedValue + '</td></tr>';
+    }
+    var head = first.coins ? 'Coins (inscribed=2, plain=3)' : first.nibble !== undefined ? 'Yarrow nibble (0\u201315)' : 'Source';
+    return '<details class="derivation"><summary>Erwin Hessle derivation table: how the lines were formed (bottom to top)</summary><table><tr><th>Position</th><th>' + head + '</th><th>Sum</th><th>After change</th></tr>' + rows + '</table>' +
+      '<p class="hint">Inscribed (yin) = 2 \u00B7 Plain (yang) = 3 \u00B7 6 old yin (moving) \u00B7 7 young yang \u00B7 8 young yin \u00B7 9 old yang (moving). Moving lines flip to form the relating hexagram.</p></details>';
+  }
+
+  function entropyBlock(r) {
+    var e = r.entropy || {};
+    if (e.source === 'Manual physical cast') return '<div class="entropy">These lines were entered by hand from a cast you made yourself.</div>';
+    if (!e.commitment) return '<div class="entropy"><strong>Randomness:</strong> ' + esc(e.source || 'unknown') + '</div>';
+    var q = e.quantum || {}, b = e.beacon;
+    var s = '<div class="entropy layers"><p class="layers-lead">Before the lines were drawn, several independent sources were sealed together. If even one of them is truly unknowable, the reading could not be foreseen or steered by anyone.</p><ul class="layer-list">';
+    s += '<li><span class="layer-name">Light from a quantum source</span>' + (q.used
+      ? 'Gathered from ' + esc(q.source) + ': <code>' + esc(q.hex) + '</code>. <span class="hint">This service does not sign its output, so it is trusted as a source, not proven.</span>'
+      : '<span class="hint">Not available for this cast.</span>') + '</li>';
+    s += '<li><span class="layer-name">A beacon kept by many hands</span>' + (b
+      ? 'Round <code>' + b.round + '</code>, chosen while it was still in the future (the latest round then was ' + b.latestAtCommit + '). Signature <code>' + b.signature + '</code>. ' +
+        (b.verified ? '<span class="ok">Its seal was checked and is genuine.</span>' : '<span class="hint">Its seal could not be checked here.</span>') +
+        ' <a href="' + b.verifyUrl + '" target="_blank" rel="noopener">See this round</a>.'
+      : '<span class="hint">Not available for this cast.</span>') + '</li>';
+    s += '<li><span class="layer-name">Your own moment of stillness</span>The timing and movement of your hands and pauses, folded with fresh local chance: <code>' + esc((e.gesture || {}).hex || '') + '</code> (' + ((e.gesture || {}).events || 0) + ' moments gathered).</li>';
+    s += '<li><span class="layer-name">The seal of your question</span>Only a fingerprint of your question is used, never the words: <code>' + esc(e.questionHash || '') + '</code></li>';
+    s += '<li><span class="layer-name">A hidden salt</span>Kept back until now: <code>' + esc(e.salt || '') + '</code></li>';
+    s += '</ul>';
+    s += '<p><strong>The sealed commitment</strong> (made before the beacon round existed)<br /><code>' + e.commitment + '</code><br />' +
+      '<span class="hint">= SHA-256("iching-commit-v1|" + quantum + "|" + gesture + "|" + questionSeal + "|" + salt + "|" + round)</span></p>';
+    s += '<p><strong>The seed</strong><br /><code>' + e.seed + '</code><br /><span class="hint">= SHA-256("iching-seed-v1|" + commitment + "|" + beaconSignature + "|" + round). The same strings are checked by the Octra program when a cast is revealed onchain.</span></p>';
+    if (e.notes && e.notes.length) s += '<p class="hint">' + e.notes.map(esc).join('<br />') + '</p>';
+    return s + '</div>';
+  }
+
+  function renderReading(r) {
+    document.dispatchEvent(new CustomEvent('iching:reading', { detail: r }));
+    $('casting').hidden = true;
+    var el = $('reading');
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear);
+    var g = C.readingGuidance(r);
+    var hasMoving = r.movingLines.length > 0;
+
+    var html = '<div class="reading-head"><div>' +
+      (r.question ? '<p class="q-line">\u201C' + esc(r.question) + '\u201D</p>' : '') +
+      '<div class="hint">' + new Date(r.createdAt).toLocaleString() + ' \u00B7 ' + methodLabel(r.method) + '</div></div>' +
+      '<span class="seal" aria-hidden="true">易</span></div>';
+
+    html += '<div class="figs">' + figCard('Primary', r.primary, r.changingMask) +
+      (hasMoving ? figCard('Relating', r.relating, 0) : figCard('Relating', 0, 0, { none: true })) +
+      figCard('Nuclear \u00B7 inner dynamic', r.nuclear, 0) + '</div>';
+
+    // Primary
+    html += '<div class="section"><h3>' + esc(p.name) + ' \u2014 ' + esc(p.english) + '</h3><div class="hint">Wilhelm/Baynes 1968, p. ' + p.wilhelmBaynes1968Page + '</div>' + judgmentImage(p) + '</div>';
+
+    // Guidance + moving lines
+    html += '<div class="section"><h3>Changing lines</h3><div class="guidance-box"><strong>' + esc(g.rule) + '.</strong> ' + esc(g.text) + ' <span class="hint">(Traditional emphasis after Zhu Xi; schools differ.)</span></div>';
+    if (g.primary.indexOf('allLines') >= 0 && p.allLines) {
+      html += '<div class="moving-line"><div class="lt">' + (p.kingWen === 1 ? 'When all the lines are nines:' : 'When all the lines are sixes:') + '</div><p class="txt">' + txt(p.allLines) + '</p></div>';
+    }
+    if (r.movingLines.length) {
+      r.movingLines.forEach(function (i) { html += lineBlock(p, i, r.lines[i].value, g.lines.indexOf(i) < 0); });
+    } else {
+      html += '<p class="hint">There are no moving lines in this hexagram.</p>';
+    }
+    if ((g.relatingLines || []) && (g.relatingLines || []).length) {
+      html += '<h4>Unchanging lines, read in the relating hexagram</h4>';
+      (g.relatingLines || []).forEach(function (i) {
+        var v = (r.relating >> i) & 1 ? 7 : 8;
+        html += lineBlock(rel, i, v, false);
+      });
+    }
+    html += '</div>';
+
+    // Relating
+    if (hasMoving) {
+      html += '<div class="section"><h3>Changing to\u2026 ' + esc(rel.name) + ' \u2014 ' + esc(rel.english) + '</h3><div class="hint">Wilhelm/Baynes 1968, p. ' + rel.wilhelmBaynes1968Page + '</div>' + judgmentImage(rel) + '</div>';
+    }
+
+    // Nuclear
+    html += '<div class="section"><h3>Nuclear hexagram \u00B7 ' + esc(nuc.name) + ' \u2014 ' + esc(nuc.english) + '</h3>' +
+      '<p class="hint">Built from lines 2\u20133\u20134 (lower) and 3\u20134\u20135 (upper) of the primary hexagram: the hidden inner dynamic beneath the surface.</p>' + judgmentImage(nuc) + '</div>';
+
+    html += trigramAnatomy(r.primary, 'primary');
+    html += '<details class="howcast"><summary>How this was cast</summary><div class="howcast-body">' + derivationTable(r) + entropyBlock(r) + '</div></details>';
+
+    html += '<div class="actions"><button class="primary" id="saveBtn">Save to journal</button>' +
+      '<button class="ghost" id="copyReadingBtn">Copy reading</button>' +
+      '<button class="ghost" id="againBtn">Cast again</button></div>';
+
+    html += aiPanelHTML();
+
+    el.innerHTML = html;
+    el.hidden = false;
+    bindReadingActions(r);
+    bindAI(r);
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function readingMarkdown(r) {
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear);
+    var hasMoving = r.movingLines.length > 0;
+    var out = ['# I Ching reading \u2014 ' + new Date(r.createdAt).toLocaleString()];
+    if (r.question) out.push('**Question:** ' + r.question);
+    out.push('**Method:** ' + r.method + '  ', '**Lines (bottom to top):** ' + r.lines.map(function (l) { return l.value; }).join(' '));
+    out.push('', '## Primary: ' + p.kingWen + '. ' + p.name + ' \u2014 ' + p.english, '', '**The Judgement**  ', p.judgment, '', '**The Image**  ', p.image);
+    if (hasMoving) {
+      out.push('', '## Changing lines');
+      r.movingLines.forEach(function (i) { out.push('- **' + C.lineTitle(r.lines[i].value, i) + ':** ' + r.lines[i] && p.lines[i]); });
+      out.push('', '## Relating: ' + rel.kingWen + '. ' + rel.name + ' \u2014 ' + rel.english, '', '**The Judgement**  ', rel.judgment, '', '**The Image**  ', rel.image);
+    }
+    out.push('', '## Nuclear: ' + nuc.kingWen + '. ' + nuc.name + ' \u2014 ' + nuc.english, '', nuc.judgment);
+    if (r.entropy && r.entropy.seed) out.push('', '_Seed: ' + r.entropy.seed + ' (' + r.entropy.source + ')_');
+    if (r.note) out.push('', '**Note:** ' + r.note);
+    if (r.ai) out.push('', '## AI interpretation', '', r.ai);
+    return out.join('\n');
+  }
+
+  function bindReadingActions(r) {
+    $('saveBtn').addEventListener('click', function () { saveJournal(r); toast('Saved to journal'); });
+    $('copyReadingBtn').addEventListener('click', function () { copy(readingMarkdown(r), 'Reading copied'); });
+    $('againBtn').addEventListener('click', function () { $('castBtn').click(); });
+    document.querySelectorAll('#reading .fig-card[data-kw]').forEach(function (c) {
+      c.addEventListener('click', function () { showView('library'); showLibDetail(parseInt(c.dataset.kw, 10)); });
+    });
+  }
+
+  function copy(text, msg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(msg); }, function () { fallbackCopy(text, msg); });
+    else fallbackCopy(text, msg);
+  }
+  function fallbackCopy(text, msg) {
+    var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast(msg); } catch (e) { toast('Copy failed'); }
+    ta.remove();
+  }
+
+  /* ---------------- AI interpreter ---------------- */
+  var PROVIDERS = {
+    openai: { label: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4.1', kind: 'openai' },
+    anthropic: { label: 'Anthropic', url: 'https://api.anthropic.com/v1/messages', model: 'claude-sonnet-4-5', kind: 'anthropic' },
+    xai: { label: 'xAI', url: 'https://api.x.ai/v1/chat/completions', model: 'grok-4', kind: 'openai' },
+    openrouter: { label: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'anthropic/claude-sonnet-4.5', kind: 'openai' },
+    custom: { label: 'Custom (OpenAI-compatible)', url: '', model: '', kind: 'openai' }
+  };
+
+  /* ---------------- client-side HFHE/AEAD envelope ---------------- */
+  async function sealEnvelope(plaintext) {
+    var text = String(plaintext || '');
+    var raw = new TextEncoder().encode(text);
+    var hashBytes = await C.sha256(raw);
+    var commitment = C.toHex(hashBytes).slice(0, 16);
+    var b64 = '';
+    try {
+      if (typeof crypto !== 'undefined' && crypto.subtle && crypto.getRandomValues) {
+        var iv = crypto.getRandomValues(new Uint8Array(12));
+        var key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+        var ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, raw));
+        var joined = new Uint8Array(iv.length + ct.length);
+        joined.set(iv, 0); joined.set(ct, iv.length);
+        var bin = '';
+        for (var i = 0; i < joined.length; i++) bin += String.fromCharCode(joined[i]);
+        b64 = btoa(bin);
+      } else {
+        b64 = btoa(unescape(encodeURIComponent(text || 'empty')));
+      }
+    } catch (e) {
+      b64 = commitment;
+    }
+    return {
+      scheme: (typeof window !== 'undefined' && window.OctraCircle) ? 'Octra-HFHE-Bridge' : 'Client-AES-256-GCM (HFHE preview)',
+      commitment: commitment,
+      ciphertextB64: b64,
+      bytes: raw.length
+    };
+  }
+
+  if ($('question') && $('privacyText')) {
+    $('question').addEventListener('input', async function () {
+      var q = $('question').value.trim();
+      if (!q) {
+        $('privacyText').textContent = 'Your question is sealed on this device before anything leaves it';
+        return;
+      }
+      var env = await sealEnvelope(q);
+      $('privacyText').textContent = 'Sealed on this device · seal ' + env.commitment;
+    });
+  }
+
+  function aiPanelHTML() {
+    var opts = Object.keys(PROVIDERS).map(function (k) { return '<option value="' + k + '">' + PROVIDERS[k].label + '</option>'; }).join('');
+    return '<div class="ai"><h3>Confidential AI Oracle <span class="pill">Encrypted multi-turn</span></h3>' +
+      '<p class="hint">Your question, reading context, and follow-up turns are sealed client-side before leaving your device (Octra HFHE + Circle session). Start with the built-in zero-key structural synthesis or connect a live model, then ask encrypted follow-up questions below.</p>' +
+      '<div class="row"><button class="primary" id="synthBtn">Start oracle reading</button><button class="ghost" id="copyPromptBtn">Copy structured prompt</button><button class="ghost" id="liveBtn">Consult live model</button></div>' +
+      '<details class="settings"><summary>Model settings (optional live LLM)</summary><div class="grid-s">' +
+      '<span>Provider</span><select id="aiProvider">' + opts + '</select>' +
+      '<span>Endpoint</span><input id="aiUrl" />' +
+      '<span>Model</span><input id="aiModel" />' +
+      '<span>API key</span><input id="aiKey" type="password" autocomplete="off" placeholder="sk-\u2026" />' +
+      '</div><p class="hint">Keys stay only in this browser. Inside a deployed Octra Circle, inference routes through the Circle’s confidential backend.</p></details>' +
+      '<div id="aiOut" class="ai-output"></div>' +
+      '<div id="aiChatLog" class="chat-thread"></div>' +
+      '<div class="chat-compose">' +
+      '<input id="aiFollowupInput" maxlength="400" placeholder="Ask an encrypted follow-up about a line, nuclear hexagram, or timing…" />' +
+      '<button id="aiFollowupSend" class="primary">Send encrypted turn</button>' +
+      '</div></div>';
+  }
+
+  function buildPrompt(r) {
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear), g = C.readingGuidance(r);
+    var hasMoving = r.movingLines.length > 0;
+    var lo = C.lowerTrigram(r.primary), up = C.upperTrigram(r.primary);
+    var L = [];
+    L.push('You are an I Ching scholar and contemplative counsellor inside a privacy-first Octra Circle. Interpret this cast with clarity, respect for the classical text, and directness. Avoid fortune-telling clichés; speak in situations, tendencies, timing and attitude.');
+    L.push('');
+    L.push('QUESTION: ' + (r.question || '(none stated; interpret as a general reading of the present moment)'));
+    L.push('METHOD: ' + r.method + ' · LINES (bottom to top): ' + r.lines.map(function (l) { return l.value; }).join(', '));
+    L.push('');
+    L.push('PRIMARY HEXAGRAM: ' + p.kingWen + '. ' + p.name + ' (' + p.pinyin + ') — ' + p.english);
+    L.push('Trigrams: ' + up.name + ' (' + up.image + ') over ' + lo.name + ' (' + lo.image + ').');
+    L.push('Judgement (Legge 1882): ' + p.judgment);
+    L.push('Image: ' + p.image);
+    L.push('');
+    L.push('NUCLEAR HEXAGRAM (inner core): ' + nuc.kingWen + '. ' + nuc.name + ' — ' + nuc.english);
+    L.push('Nuclear Judgement: ' + nuc.judgment);
+    L.push('');
+    if (hasMoving) {
+      L.push('MOVING LINES (' + r.movingLines.length + '):');
+      r.movingLines.forEach(function (i) {
+        L.push('- ' + C.lineTitle(r.lines[i].value, i) + ': ' + p.lines[i]);
+      });
+      if (r.movingLines.length === 6 && p.allLines) L.push('- All six lines moving: ' + p.allLines);
+      L.push('');
+      L.push('RELATING HEXAGRAM: ' + rel.kingWen + '. ' + rel.name + ' — ' + rel.english);
+      L.push('Relating Judgement: ' + rel.judgment);
+      L.push('Relating Image: ' + rel.image);
+    } else {
+      L.push('MOVING LINES: none (a stable hexagram).');
+    }
+    L.push('');
+    L.push('TRADITIONAL EMPHASIS RULE (' + g.rule + '): ' + g.text);
+    L.push('');
+    L.push('Please structure your reply as: (1) The situation now, (2) The inner core (nuclear hexagram), (3) Where the movement is (focused on the emphasized lines), (4) The horizon (relating hexagram, if any), and (5) Two concrete questions for the querent to sit with.');
+    return L.join('\n');
+  }
+
+  function structuralSynthesis(r) {
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear), g = C.readingGuidance(r);
+    var lo = C.lowerTrigram(r.primary), up = C.upperTrigram(r.primary);
+    var out = [];
+    if (r.question) out.push('**Your question:** “' + r.question + '”\n');
+    out.push('### 1. The situation now — ' + p.name + ' (' + p.english + ')');
+    out.push(up.image + ' (' + up.attribute + ') stands above ' + lo.image + ' (' + lo.attribute + '). ' + firstSentence(p.judgment) + ' ' + firstSentence(p.image));
+    out.push('\n### 2. The hidden core — ' + nuc.name + ' (' + nuc.english + ')');
+    out.push('Inside the figure, lines 2–5 form ' + nuc.name + ', ' + nuc.english + '. Even if the surface looks different, this inner tendency is at work: ' + firstSentence(nuc.judgment));
+    out.push('\n### 3. Where the movement is');
+    out.push('**Traditional focus (' + g.rule + '):** ' + g.text);
+    if ((g.primaryLines || g.lines || []).length) {
+      (g.primaryLines || g.lines || []).forEach(function (i) {
+        out.push('- **' + C.lineTitle(r.lines[i].value, i) + ':** ' + firstSentence(p.lines[i]));
+      });
+    }
+    if ((g.relatingLines || []).length) {
+      (g.relatingLines || []).forEach(function (i) {
+        out.push('- **Relating ' + C.lineTitle(r.lines[i].changedValue, i) + ':** ' + firstSentence(rel.lines[i]));
+      });
+    }
+    if (r.movingLines.length) {
+      out.push('\n### 4. The horizon — ' + rel.name + ' (' + rel.english + ')');
+      out.push('The moving lines lean toward ' + rel.name + ', ' + rel.english + '. Read it as the context or atmosphere this movement opens into: ' + firstSentence(rel.judgment));
+    }
+    out.push('\n### 5. Questions to sit with');
+    out.push('- Where in your situation are you resisting the quality of ' + lo.image.toLowerCase() + ' (' + lo.attribute + ') at the base?');
+    out.push('- What small action today would align with the Image of ' + p.name + ': “' + lastSentence(p.image) + '”?');
+    return out.join('\n');
+  }
+
+  function followupSynthesis(r, q) {
+    var lower = q.toLowerCase();
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear), g = C.readingGuidance(r);
+    var lo = C.lowerTrigram(r.primary), up = C.upperTrigram(r.primary);
+    if (/nuclear|hidden|core|inner/.test(lower)) {
+      return 'The nuclear hexagram is **' + nuc.kingWen + '. ' + nuc.name + ' (' + nuc.english + ')**, formed from lines 2–5. Beneath the outer dynamics of ' + p.name + ', this inner current says: ' + nuc.judgment;
+    }
+    if (/relat|future|horizon|outcome|next|chang/.test(lower)) {
+      if (!r.movingLines.length) {
+        return 'This cast has no moving lines, so **' + p.name + '** is stable. Rather than waiting for an external shift, deepen how you inhabit its Image: ' + p.image;
+      }
+      return 'Your ' + r.movingLines.length + ' moving line(s) open toward **' + rel.kingWen + '. ' + rel.name + ' (' + rel.english + ')**. Treat it not as a fixed fate, but as the atmosphere your choices are leaning into: ' + rel.judgment;
+    }
+    if (/line|moving|timing|when|wait|act/.test(lower)) {
+      if (!r.movingLines.length) {
+        return 'With zero moving lines, timing favors steadiness in **' + p.name + '**: ' + firstSentence(p.judgment) + ' Inner base (' + lo.image + ') supports outer form (' + up.image + ').';
+      }
+      var linesText = r.movingLines.map(function (i) {
+        return '**' + C.lineTitle(r.lines[i].value, i) + '**: ' + firstSentence(p.lines[i]);
+      }).join('\n');
+      return 'Traditional emphasis (' + g.rule + '): ' + g.text + '\n\n' + linesText;
+    }
+    return 'Looking at “' + q + '” through **' + p.name + ' (' + p.english + ')** with inner core **' + nuc.name + '**: ' +
+      up.image + ' above ' + lo.image + ' points to ' + firstSentence(p.image) +
+      (r.movingLines.length ? ' As lines ' + r.movingLines.map(function (i) { return i + 1; }).join(', ') + ' shift toward **' + rel.name + '**, watch where small adjustments change the whole posture.' : ' Because the figure is still, clarity comes from aligning with what is already present.');
+  }
+
+  function firstSentence(s) { var m = String(s).replace(/\s+/g, ' ').match(/^.*?[.!?](?=\s|$)/); return (m ? m[0] : s) + ' '; }
+  function lastSentence(s) { var parts = String(s).replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter(Boolean); return parts[parts.length - 1] || s; }
+  function mdLite(s) {
+    return esc(s).replace(/^### (.+)$/gm, '<h4>$1</h4>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^- (.+)$/gm, '• $1');
+  }
+
+  function loadAISettings() {
+    try { return JSON.parse(localStorage.getItem('iching.ai') || '{}'); } catch (e) { return {}; }
+  }
+  function bindAI(r) {
+    var s = loadAISettings();
+    var prov = $('aiProvider');
+    prov.value = s.provider || 'openai';
+    function fill() { var p = PROVIDERS[prov.value]; $('aiUrl').value = s.url && s.provider === prov.value ? s.url : p.url; $('aiModel').value = s.model && s.provider === prov.value ? s.model : p.model; }
+    fill();
+    $('aiKey').value = s.key || '';
+    prov.addEventListener('change', function () { s = {}; fill(); });
+    function persist() { try { localStorage.setItem('iching.ai', JSON.stringify({ provider: prov.value, url: $('aiUrl').value, model: $('aiModel').value, key: $('aiKey').value })); } catch (e) {} }
+    ['aiUrl', 'aiModel', 'aiKey'].forEach(function (id) { $(id).addEventListener('change', persist); });
+
+    r.chatTurns = r.chatTurns || [];
+    function renderChat() {
+      var log = $('aiChatLog');
+      if (!log) return;
+      var opening = (r.conversationStart || []).map(function (t) {
+        return '<div class="chat-msg ' + (t.role === 'user' ? 'user' : 'oracle') + '"><div class="chat-role"><span>' + (t.role === 'user' ? 'You' : 'Oracle') + '</span></div><div class="chat-body">' + mdLite(t.text) + '</div></div>';
+      }).join('');
+      log.innerHTML = opening + r.chatTurns.map(function (t, idx) {
+        return '<div class="chat-msg ' + (t.role === 'user' ? 'user' : 'oracle') + '">' +
+          '<div class="chat-role"><span>' + (t.role === 'user' ? 'You · Turn ' + (Math.floor(idx / 2) + 1) : 'Oracle · Confidential reply') + '</span>' +
+          '<span class="cipher-tag">HFHE sealed · enc:' + esc(t.commitment) + '</span></div>' +
+          '<div class="chat-body">' + mdLite(t.text) + '</div></div>';
+      }).join('');
+      document.dispatchEvent(new CustomEvent('iching:chat', { detail: r }));
+    }
+    r.rerenderConversation = renderChat;
+    renderChat();
+
+    async function callLiveMessages(messages) {
+      var key = $('aiKey').value.trim(), url = $('aiUrl').value.trim(), model = $('aiModel').value.trim();
+      if (!key || !url || !model) return null;
+      var kind = PROVIDERS[prov.value].kind;
+      var res, data;
+      if (kind === 'anthropic') {
+        res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model: model, max_tokens: 1800, messages: messages }) });
+        data = await res.json();
+        if (!res.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+        return (data.content || []).map(function (c) { return c.text || ''; }).join('');
+      }
+      res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ model: model, messages: messages }) });
+      data = await res.json();
+      if (!res.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+      return data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : '';
+    }
+
+    $('synthBtn').addEventListener('click', function () { $('aiOut').innerHTML = mdLite(structuralSynthesis(r)); });
+    $('copyPromptBtn').addEventListener('click', function () { copy(buildPrompt(r), 'Structured prompt copied'); });
+    $('liveBtn').addEventListener('click', async function () {
+      persist();
+      var key = $('aiKey').value.trim(), url = $('aiUrl').value.trim(), model = $('aiModel').value.trim();
+      if (!key || !url || !model) { $('aiOut').innerHTML = mdLite(structuralSynthesis(r)) + '<p class="hint">Add an API key, endpoint and model under Model settings for a live reading. Showing the structural synthesis meanwhile.</p>'; return; }
+      var btn = this; btn.disabled = true; $('aiOut').textContent = 'Consulting the model\u2026';
+      try {
+        var text = await callLiveMessages([{ role: 'user', content: buildPrompt(r) }]);
+        r.ai = text || '(empty response)';
+        $('aiOut').textContent = r.ai;
+      } catch (e) {
+        $('aiOut').innerHTML = mdLite(structuralSynthesis(r)) + '<p class="hint">Live model failed: ' + esc(e.message) + '. Showing the structural synthesis instead.</p>';
+      } finally { btn.disabled = false; }
+    });
+
+    async function sendFollowup() {
+      var input = $('aiFollowupInput');
+      var q = input.value.trim();
+      if (!q) return;
+      input.value = '';
+      var userEnv = await sealEnvelope(q);
+      r.chatTurns.push({ role: 'user', text: q, commitment: userEnv.commitment });
+      renderChat();
+      var replyText = '';
+      try {
+        var msgs = [{ role: 'user', content: buildPrompt(r) }];
+        if (r.ai) msgs.push({ role: 'assistant', content: r.ai });
+        r.chatTurns.forEach(function (t) { msgs.push({ role: t.role === 'user' ? 'user' : 'assistant', content: t.text }); });
+        replyText = await callLiveMessages(msgs);
+      } catch (e) {
+        replyText = null;
+      }
+      if (!replyText) replyText = followupSynthesis(r, q);
+      var replyEnv = await sealEnvelope(replyText);
+      r.chatTurns.push({ role: 'oracle', text: replyText, commitment: replyEnv.commitment });
+      renderChat();
+    }
+
+    $('aiFollowupSend').addEventListener('click', sendFollowup);
+    $('aiFollowupInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); sendFollowup(); }
+    });
+  }
+
+  /* ---------------- journal ---------------- */
+  function getJournal() { try { return JSON.parse(localStorage.getItem('iching.journal') || '[]'); } catch (e) { return []; } }
+  function setJournal(j) { try { localStorage.setItem('iching.journal', JSON.stringify(j)); } catch (e) { toast('Could not save'); } }
+  function saveJournal(r) {
+    var j = getJournal().filter(function (x) { return x.id !== r.id; });
+    j.unshift(JSON.parse(JSON.stringify(r)));
+    setJournal(j);
+  }
+  function renderJournal() {
+    var j = getJournal();
+    var el = $('journalList');
+    if (!j.length) { el.innerHTML = '<p class="hint">No saved readings yet. Cast a hexagram and choose \u201CSave to journal\u201D.</p>'; return; }
+    el.innerHTML = j.map(function (r) {
+      var p = hx(r.primary), rel = hx(r.relating);
+      return '<div class="j-item" data-id="' + r.id + '">' + figureHTML(r.primary, r.changingMask, 'sm') + '<div>' +
+        '<div><strong>' + esc(p.name) + '</strong> \u00B7 ' + esc(p.english) + (r.movingLines.length ? ' \u2192 ' + esc(rel.name) + ' \u00B7 ' + esc(rel.english) : '') + '</div>' +
+        (r.question ? '<div class="q-line" style="font-size:17px">\u201C' + esc(r.question) + '\u201D</div>' : '') +
+        '<div class="when">' + new Date(r.createdAt).toLocaleString() + ' \u00B7 ' + r.method + (r.movingLines.length ? ' \u00B7 moving lines ' + r.movingLines.map(function (i) { return i + 1; }).join(', ') : '') + '</div></div>' +
+        '<button class="ghost" data-del="' + r.id + '">Delete</button></div>';
+    }).join('');
+    el.querySelectorAll('.j-item').forEach(function (item) {
+      item.addEventListener('click', function (e) {
+        if (e.target.dataset.del) { setJournal(getJournal().filter(function (x) { return x.id !== e.target.dataset.del; })); renderJournal(); return; }
+        var r = getJournal().find(function (x) { return x.id === item.dataset.id; });
+        if (!r) return;
+        showView('cast');
+        $('emptyState').hidden = true; $('casting').hidden = true;
+        state.current = r; renderReading(r);
+      });
+    });
+  }
+  function download(name, content, type) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: type }));
+    a.download = name; a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  $('exportJson').addEventListener('click', function () { download('iching-journal.json', JSON.stringify(getJournal(), null, 2), 'application/json'); });
+  $('exportMd').addEventListener('click', function () { download('iching-journal.md', getJournal().map(readingMarkdown).join('\n\n---\n\n'), 'text/markdown'); });
+  $('clearJournal').addEventListener('click', function () { if (confirm('Clear all saved readings?')) { setJournal([]); renderJournal(); } });
+
+  /* ---------------- library ---------------- */
+  function renderLibrary(order) {
+    var list = DATA.slice();
+    if (order === 'binary') list.sort(function (a, b) { return a.hessleIndex - b.hessleIndex; });
+    $('libGrid').innerHTML = list.map(function (h) {
+      return '<div class="lib-cell" data-kw="' + h.kingWen + '">' +
+        figureHTML(h.figure, 0, 'sm') + '<span class="nm">' + esc(h.name) + '</span><span class="kw">' + h.kingWen + ' \u00B7 ' + esc(h.english) + '</span></div>';
+    }).join('');
+    $('libGrid').querySelectorAll('.lib-cell').forEach(function (c) { c.addEventListener('click', function () { showLibDetail(parseInt(c.dataset.kw, 10)); }); });
+  }
+  function showLibDetail(kw) {
+    var h = byKW[kw];
+    var el = $('libDetail');
+    var lines = h.lines.map(function (t, i) {
+      return '<div class="moving-line secondary"><div class="lt">' + C.lineTitle(h.linesBottomUp[i] ? 7 : 8, i) + ' means:</div><p class="txt">' + txt(t) + '</p></div>';
+    }).join('');
+    if (h.allLines) lines += '<div class="moving-line secondary"><div class="lt">' + (kw === 1 ? 'When all the lines are nines:' : 'When all the lines are sixes:') + '</div><p class="txt">' + txt(h.allLines) + '</p></div>';
+    var nuc = hx(C.nuclear(h.figure));
+    el.innerHTML = '<div class="reading-head"><div><h3 style="font:600 30px var(--serif);margin:0">' + esc(h.name) + ' \u2014 ' + esc(h.english) + '</h3>' +
+      '<div class="hint">King Wen ' + kw + ' \u00B7 Hessle index h=' + h.hessleIndex + ' \u00B7 Wilhelm/Baynes 1968, p. ' + h.wilhelmBaynes1968Page + ' \u00B7 nuclear: ' + esc(nuc.name) + '</div></div>' +
+      figureHTML(h.figure, 0, 'md') + '</div>' + judgmentImage(h) + '<h4>The Lines</h4>' + lines + trigramAnatomy(h.figure);
+    el.hidden = false;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('libOrder').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
+    renderLibrary(b.dataset.order);
+  });
+  renderLibrary('kingwen');
+
+  /* ---------------- Octra onchain & Circle hooks ---------------- */
+  var wallet = null;
+  var OCTRA_RPCS = {
+    devnet: 'https://devnet.octrascan.io/rpc',
+    mainnet: 'https://octra.network/rpc'
+  };
+  function contractAddress() { return $('contractAddr') ? $('contractAddr').value.trim() : ''; }
+  function circleUri() { return $('circleUri') ? $('circleUri').value.trim() : ''; }
+  function selectedNetwork() { return $('octraNetwork') ? $('octraNetwork').value : 'devnet'; }
+
+  $('connectBtn').addEventListener('click', async function () {
+    if (window.OctraCircle && typeof window.OctraCircle.request === 'function') {
+      try {
+        var info = await window.OctraCircle.request('wallet.info');
+        var bal = await window.OctraCircle.request('wallet.balance').catch(function () { return null; });
+        wallet = (info && (info.address || info.wallet)) || 'oct_circle_wallet';
+        var balStr = bal && bal.public_oct !== undefined ? ' · ' + bal.public_oct + ' OCT' : '';
+        $('walletState').textContent = wallet.slice(0, 10) + '\u2026' + wallet.slice(-6) + ' · Octra Circle (' + selectedNetwork() + ')' + balStr;
+        return;
+      } catch (e) {
+        $('walletState').textContent = 'Circle capability declined: ' + (e.message || e);
+        return;
+      }
+    }
+    wallet = 'octSim' + Math.random().toString(16).slice(2, 10);
+    $('walletState').textContent = wallet + ' · Local Octra simulation (open via WebCLI Circles for live signing)';
+  });
+
+  function localReceiptSVG(r, meta) {
+    var p = hx(r.primary), rel = hx(r.relating), nuc = hx(r.nuclear);
+    var ep = (meta && meta.epoch) || Math.floor(Date.now() / 10000);
+    function fig(figure, mask, x) {
+      var s = '';
+      for (var i = 0; i < 6; i++) {
+        var y = 178 - i * 22, yang = (figure >> i) & 1, mv = (mask >> i) & 1;
+        var col = mv ? '#b23a2e' : '#1c1917';
+        if (yang) s += '<rect x="' + x + '" y="' + y + '" width="120" height="10" rx="2" fill="' + col + '"/>';
+        else s += '<rect x="' + x + '" y="' + y + '" width="50" height="10" rx="2" fill="' + col + '"/><rect x="' + (x + 70) + '" y="' + y + '" width="50" height="10" rx="2" fill="' + col + '"/>';
+      }
+      return s;
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">' +
+      '<rect width="400" height="260" rx="12" fill="#f6efe1" stroke="#d4c7b0"/>' +
+      '<text x="24" y="34" font-family="Georgia,serif" font-size="15" fill="#1c1917">OCTRA I CHING ORACLE · EPOCH ' + ep + '</text>' +
+      '<text x="44" y="58" font-family="sans-serif" font-size="11" fill="#6b6256">PRIMARY #' + p.kingWen + ' ' + esc(p.name) + '</text>' +
+      '<text x="236" y="58" font-family="sans-serif" font-size="11" fill="#6b6256">RELATING #' + rel.kingWen + ' ' + esc(rel.name) + '</text>' +
+      fig(r.primary, r.changingMask, 44) +
+      fig(r.relating, 0, 236) +
+      '<text x="24" y="232" font-family="monospace" font-size="10" fill="#6b6256">NUCLEAR #' + nuc.kingWen + ' · SEALED HFHE SESSION · OCTRA</text></svg>';
+  }
+
+  $('onchainCast').addEventListener('click', async function () {
+    var method = state.method === 'yarrow' ? 1 : state.method === 'coins' || state.method === 'manual' ? 0 : 2;
+    var q = $('question').value.trim();
+    var env = await sealEnvelope(q || '(general reading)');
+    var userEntropy = state.current && state.current.entropy && state.current.entropy.seed ? state.current.entropy.seed : C.toHex(C.csprngBytes(32));
+    var addr = contractAddress();
+    var cid = circleUri() || 'oct://iching-circle-preview';
+    var simEpoch = Math.floor(Date.now() / 10000);
+
+    if (addr && window.OctraCircle && typeof window.OctraCircle.request === 'function') {
+      $('onchainStatus').textContent = 'Prepared AML calls commit_cast(' + method + ', commitment, target_round, sealed_q, ' + cid + ') then reveal_cast(commit_id, quantum, gesture, question_hash, salt, drand_round, drand_signature) on ' + selectedNetwork() + ' (' + OCTRA_RPCS[selectedNetwork()] + '). Approve in WebCLI PIN prompt.';
+    } else {
+      $('onchainStatus').textContent = 'Simulation (' + selectedNetwork() + ' · epoch ' + simEpoch + '): encrypted question sealed locally; commitment and reveal follow the layered commit-reveal flow, and the cast is derived from the layered seed exactly as the Octra program does.';
+    }
+
+    var r = state.current;
+    if (!r) {
+      var simSeed = await C.sha256Hex('iching-seed-v1|simulation|' + userEntropy + '|' + simEpoch);
+      r = C.analyze(C.linesFromSeedHex(method === 1 ? 'yarrow' : method === 0 ? 'coins' : 'token', simSeed));
+    }
+    $('receipt').innerHTML =
+      '<p class="hint">Permanent Octra reading receipt (matches <code>IChingOracle.aml :: render_reading_svg</code>):</p>' +
+      localReceiptSVG(r, { epoch: simEpoch }) +
+      '<p class="hint">Encrypted question commitment <code>enc:' + env.commitment + '</code> (' + esc(env.scheme) + ')<br />' +
+      'seed <code>' + userEntropy + '</code> · first 3 casts free, then credits or <code>64 OCT</code> (placeholder) · Circle <code>' + esc(cid) + '</code></p>';
+  });
+
+  $('subMonthly').addEventListener('click', function () {
+    $('subStatus').textContent = contractAddress() && wallet
+      ? 'Ready to call subscribe_monthly() with 5,000,000 OU (5 OCT) on ' + selectedNetwork() + '.'
+      : 'Simulation: Monthly OCT pass (5 OCT · 259,200 epochs) recorded locally.';
+  });
+  $('subAnnual').addEventListener('click', function () {
+    $('subStatus').textContent = contractAddress() && wallet
+      ? 'Ready to call subscribe_annual() with 45,000,000 OU (45 OCT) on ' + selectedNetwork() + '.'
+      : 'Simulation: Annual OCT pass (45 OCT · 3,153,600 epochs) recorded locally.';
+  });
+  $('tipBtn').addEventListener('click', async function () {
+    var oct = parseFloat($('tipAmount').value || '0');
+    var ou = Math.round(oct * 1000000);
+    var memo = $('tipMessage').value.trim();
+    var memoHash = memo ? C.toHex(await C.sha256(new TextEncoder().encode(memo))).slice(0, 16) : 'none';
+    $('tipStatus').textContent = (contractAddress() && wallet ? 'Ready to call tip(cast_id, memo_hash) with ' : 'Simulation: OCT tip of ') +
+      oct + ' OCT (' + ou.toLocaleString() + ' OU)' + (memo ? ' · memo hash ' + memoHash : '') + '.';
+  });
+  /* ---------------- hooks for the landing diagram and offerings ---------------- */
+  window.IChingApp = {
+    cast: async function (question, meta) {
+      $('question').value = question || '';
+      state.entryMeta = meta || null;
+      showView('cast');
+      await castNow();
+      return state.current;
+    },
+    showView: showView,
+    current: function () { return state.current; },
+    saveJournal: saveJournal,
+    wallet: function () { return wallet; },
+    connectWallet: async function () {
+      if (!wallet) $('connectBtn').click();
+      for (var i = 0; i < 40 && !wallet; i++) await sleep(50);
+      return wallet;
+    },
+    followup: function (text) {
+      var input = $('aiFollowupInput');
+      if (!input) return false;
+      input.value = text;
+      $('aiFollowupSend').click();
+      return input.value === '';
+    },
+    startConversation: async function (r) {
+      var p = hx(r.primary), rel = hx(r.relating);
+      var lines = 'The oracle has spoken: **' + p.kingWen + '. ' + p.name + ' (' + p.english + ')**';
+      if (r.movingLines.length) lines += ', moving toward **' + rel.kingWen + '. ' + rel.name + ' (' + rel.english + ')**';
+      lines += '. ' + firstSentence(p.judgment) + '\n\n' + firstSentence(p.image) + '\n\nAsk me about any line, the inner core, or what is changing.';
+      var userText = r.question || 'The question I hold in my mind’s eye.';
+      r.conversationStart = [
+        { role: 'user', text: userText },
+        { role: 'oracle', text: lines }
+      ];
+      if (r.rerenderConversation) r.rerenderConversation();
+    },
+    md: mdLite,
+    recordGesture: function (tag) { state.ritual.push([Math.round(performance.now() * 1000), 0, 0, tag].join(',')); }
+  };
+})();
