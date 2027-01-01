@@ -476,7 +476,7 @@
     openRecheckWithReceipt: openRecheckWithReceipt
   };
 
-  initFirstRun();
+  /* First-run story disabled: the diagram is always the first screen; About lives in the corner menu. */
   initVoiceOpt();
   initOracleEndpoint();
   initRecheck();
