@@ -495,10 +495,10 @@
         return isYang ? "<rect x='" + x + "' y='" + yy + "' width='110' height='10' rx='2' fill='" + color + "'/>"
           : "<rect x='" + x + "' y='" + yy + "' width='46' height='10' rx='2' fill='" + color + "'/><rect x='" + (x + 64) + "' y='" + yy + "' width='46' height='10' rx='2' fill='" + color + "'/>";
       }
-      return bar(40, y, yang, moving ? '#b23a2e' : '#1c1917') + bar(240, y, ry, '#1c1917');
+      return bar(40, y, yang, moving ? '#0000db' : '#0000db') + bar(240, y, ry, '#0000db');
     }).join('');
-    return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'><rect width='400' height='260' rx='12' fill='#f6efe1' stroke='#d4c7b0'/>" +
-      "<text x='24' y='34' font-family='serif' font-size='16' fill='#1c1917'>OCTRA I CHING ORACLE · " + esc(new Date(r.createdAt).toISOString().slice(0, 10)) + "</text>" +
+    return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'><rect width='400' height='260' rx='12' fill='#ffffff' stroke='#d4c7b0'/>" +
+      "<text x='24' y='34' font-family='serif' font-size='16' fill='#0000db'>OCTRA I CHING ORACLE · " + esc(new Date(r.createdAt).toISOString().slice(0, 10)) + "</text>" +
       "<text x='40' y='58' font-family='sans-serif' font-size='11' fill='#6b6256'>PRIMARY #" + r.primaryKingWen + "</text><text x='240' y='58' font-family='sans-serif' font-size='11' fill='#6b6256'>RELATING #" + r.relatingKingWen + "</text>" +
       lines + "<text x='24' y='232' font-family='monospace' font-size='9' fill='#0000db'>SEAL " + esc((e.commitment || e.seed || '').slice(0, 32)) + (e.beacon ? ' · BEACON ROUND ' + e.beacon.round : '') + "</text></svg>";
   }
@@ -598,61 +598,3 @@
   }
 
   function showKeeperNudge(r) {
-    var reading = $('reading');
-    if (reading.querySelector('.keeper-nudge')) return;
-    var n = document.createElement('div');
-    n.className = 'keeper-nudge';
-    n.innerHTML = '<p>The free conversation has run its course. Become a Keeper to continue speaking with the oracle.</p>' +
-      '<button class="primary" data-k="month">Keeper · ' + PRICES.keeperMonthOct + ' OCT a month</button> <button class="ghost" data-k="year">Keeper · ' + PRICES.keeperYearOct + ' OCT a year</button>';
-    var compose = reading.querySelector('.chat-compose');
-    (compose || reading).insertAdjacentElement(compose ? 'afterend' : 'beforeend', n);
-    n.querySelectorAll('button').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        await ensureWallet();
-        var l = ledger();
-        l.keeperUntil = Date.now() + (btn.dataset.k === 'year' ? 365 : 30) * 86400000;
-        saveLedger(l); n.remove(); offerSummary(); renderConversation();
-      });
-    });
-  }
-
-  // Offering bowl when saving to the journal
-  document.addEventListener('click', function (e) {
-    var t = e.target.closest && e.target.closest('#saveBtn');
-    if (!t) return;
-    var r = window.IChingApp.current();
-    var reading = $('reading');
-    if (!r || !reading) return;
-    setTimeout(function () {
-      if (reading.querySelector('.offering-bowl.journal-bowl')) return;
-      var b = bowlEl(r); b.classList.add('journal-bowl', 'shown');
-      reading.appendChild(b);
-    }, 300);
-  });
-
-  /* ---------------- corner menu ---------------- */
-  $('cornerBtn').addEventListener('click', function () {
-    var m = $('cornerMenu');
-    m.hidden = !m.hidden;
-    this.setAttribute('aria-expanded', String(!m.hidden));
-    offerSummary();
-  });
-  document.querySelectorAll('#cornerMenu button[data-go]').forEach(function (b) {
-    b.addEventListener('click', function () { $('cornerMenu').hidden = true; hideLanding(); window.IChingApp.showView(b.dataset.go); });
-  });
-  $('cornerTheme').addEventListener('click', function () { $('themeToggle').click(); });
-  try { $('voiceTranscribeOpt').checked = localStorage.getItem('iching.transcribe') === '1'; } catch (e) {}
-  $('voiceTranscribeOpt').addEventListener('change', function () { try { localStorage.setItem('iching.transcribe', this.checked ? '1' : '0'); } catch (e) {} });
-
-  // return to the circle from the cast view: brand click
-  document.querySelector('.brand').addEventListener('click', function () { showLanding(); });
-  document.querySelector('.brand').style.cursor = 'pointer';
-
-  buildDiagram();
-  offerSummary();
-
-  window.IChingLanding = {
-    ledger: ledger, nextSource: function () { return nextSource(ledger()); }, prices: PRICES,
-    keptMetadata: keptMetadata, showLanding: showLanding
-  };
-})();

@@ -1255,20 +1255,20 @@
       var s = '';
       for (var i = 0; i < 6; i++) {
         var y = 178 - i * 22, yang = (figure >> i) & 1, mv = (mask >> i) & 1;
-        var col = mv ? '#b23a2e' : '#1c1917';
+        var col = mv ? '#0000db' : '#0000db';
         if (yang) s += '<rect x="' + x + '" y="' + y + '" width="120" height="10" rx="2" fill="' + col + '"/>';
         else s += '<rect x="' + x + '" y="' + y + '" width="50" height="10" rx="2" fill="' + col + '"/><rect x="' + (x + 70) + '" y="' + y + '" width="50" height="10" rx="2" fill="' + col + '"/>';
       }
       return s;
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">' +
-      '<rect width="400" height="260" rx="12" fill="#f6efe1" stroke="#d4c7b0"/>' +
-      '<text x="24" y="34" font-family="Georgia,serif" font-size="15" fill="#1c1917">OCTRA I CHING ORACLE · EPOCH ' + ep + '</text>' +
-      '<text x="44" y="58" font-family="sans-serif" font-size="11" fill="#6b6256">PRIMARY #' + p.kingWen + ' ' + esc(p.name) + '</text>' +
-      '<text x="236" y="58" font-family="sans-serif" font-size="11" fill="#6b6256">RELATING #' + rel.kingWen + ' ' + esc(rel.name) + '</text>' +
+      '<rect width="400" height="260" rx="12" fill="#ffffff" stroke="#c8cefa"/>' +
+      '<text x="24" y="34" font-family="Georgia,serif" font-size="15" fill="#0000db">OCTRA I CHING ORACLE · EPOCH ' + ep + '</text>' +
+      '<text x="44" y="58" font-family="sans-serif" font-size="11" fill="#2e33b8">PRIMARY #' + p.kingWen + ' ' + esc(p.name) + '</text>' +
+      '<text x="236" y="58" font-family="sans-serif" font-size="11" fill="#2e33b8">RELATING #' + rel.kingWen + ' ' + esc(rel.name) + '</text>' +
       fig(r.primary, r.changingMask, 44) +
       fig(r.relating, 0, 236) +
-      '<text x="24" y="232" font-family="monospace" font-size="10" fill="#6b6256">NUCLEAR #' + nuc.kingWen + ' · SEALED HFHE SESSION · OCTRA</text></svg>';
+      '<text x="24" y="232" font-family="monospace" font-size="10" fill="#2e33b8">NUCLEAR #' + nuc.kingWen + ' · SEALED HFHE SESSION · OCTRA</text></svg>';
   }
 
   $('onchainCast').addEventListener('click', async function () {

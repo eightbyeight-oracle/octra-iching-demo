@@ -426,7 +426,7 @@
       var tx = cx + Math.cos(angle) * ((rInner + rOuter) / 2);
       var ty = cy + Math.sin(angle) * ((rInner + rOuter) / 2);
       grp.setAttribute('transform', 'translate(' + tx.toFixed(1) + ',' + ty.toFixed(1) + ') rotate(' + item.angleDeg.toFixed(2) + ')');
-      var col = (idx === 0 || idx === 32) ? '#b23a2e' : (idx % 8 === 0 ? '#0000db' : 'currentColor');
+      var col = (idx === 0 || idx === 32) ? '#0000db' : (idx % 8 === 0 ? '#0000db' : 'currentColor');
       for (var line = 0; line < 6; line++) {
         var yang = (item.figure >> line) & 1;
         var y = 14 - line * 5.2;
