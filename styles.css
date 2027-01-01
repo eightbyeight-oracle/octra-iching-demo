@@ -598,3 +598,28 @@ html[data-theme="midnight"] .primary {
   background: #ffffff;
   color: #03032e;
 }
+
+/* === 3D tactile dimensionality for landing diagram (light & dark Octra blue/white) === */
+:root {
+  --diagram-shadow: rgba(0, 0, 120, 0.24);
+  --disc-shadow: rgba(0, 0, 100, 0.28);
+  --disc-shadow-mid: rgba(0, 0, 100, 0.11);
+  --tile-hi: #3039ff;
+  --tile-mid: #0000db;
+  --tile-lo: #00009e;
+  --tile-bevel: rgba(255, 255, 255, 0.42);
+}
+[data-theme="dark"] {
+  --diagram-shadow: rgba(0, 0, 14, 0.72);
+  --disc-shadow: rgba(0, 0, 12, 0.68);
+  --disc-shadow-mid: rgba(0, 0, 28, 0.30);
+  --tile-hi: #ffffff;
+  --tile-mid: #eef2ff;
+  --tile-lo: #b8c6ff;
+  --tile-bevel: rgba(255, 255, 255, 0.85);
+}
+.diagram .hex .hex-bar { fill: url(#tileBevel); }
+.diagram .hex .hex-bevel { fill: var(--tile-bevel); pointer-events: none; }
+.diagram .hex-ring { will-change: transform; }
+.diagram .taiji { will-change: transform; }
+[data-theme="dark"] .diagram .tj-rim { stroke: rgba(200, 214, 255, 0.55); stroke-width: 1.6; }

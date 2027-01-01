@@ -8,34 +8,87 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
   /* ---------------- the diagram ---------------- */
+  function diagramDefs() {
+    return '<defs>' +
+      // Soft directional drop shadow (top-left light -> bottom-right shadow), applied once to the ring group
+      '<filter id="hexTileShadow" x="-12%" y="-12%" width="128%" height="128%">' +
+        '<feDropShadow dx="1.8" dy="3.2" stdDeviation="2.1" flood-color="var(--diagram-shadow, rgba(0,0,120,0.28))" flood-opacity="1"/>' +
+      '</filter>' +
+      // Deep soft floor shadow for the domed taijitu disc (no per-frame heavy blur; lightweight single primitive)
+      '<radialGradient id="discFloorShadow" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="55%" stop-color="var(--disc-shadow, rgba(0,0,90,0.30))"/>' +
+        '<stop offset="82%" stop-color="var(--disc-shadow-mid, rgba(0,0,90,0.12))"/>' +
+        '<stop offset="100%" stop-color="rgba(0,0,90,0)"/>' +
+      '</radialGradient>' +
+      // Domed specular highlight (top-left light source)
+      '<radialGradient id="domeSpecular" cx="33%" cy="28%" r="68%">' +
+        '<stop offset="0%" stop-color="rgba(255,255,255,0.44)"/>' +
+        '<stop offset="32%" stop-color="rgba(255,255,255,0.14)"/>' +
+        '<stop offset="68%" stop-color="rgba(0,0,60,0.03)"/>' +
+        '<stop offset="100%" stop-color="rgba(0,0,50,0.28)"/>' +
+      '</radialGradient>' +
+      // Subtle bevel sheen for raised hexagram tiles
+      '<linearGradient id="tileBevel" x1="0%" y1="0%" x2="0%" y2="100%">' +
+        '<stop offset="0%" stop-color="var(--tile-hi, #2d38ff)"/>' +
+        '<stop offset="45%" stop-color="var(--tile-mid, #0000db)"/>' +
+        '<stop offset="100%" stop-color="var(--tile-lo, #00009e)"/>' +
+      '</linearGradient>' +
+      // Inset eye bevel (reverse gradient so dots read as gently recessed)
+      '<radialGradient id="eyeInsetDark" cx="65%" cy="68%" r="65%">' +
+        '<stop offset="0%" stop-color="rgba(255,255,255,0.28)"/>' +
+        '<stop offset="65%" stop-color="rgba(0,0,40,0)"/>' +
+        '<stop offset="100%" stop-color="rgba(0,0,40,0.34)"/>' +
+      '</radialGradient>' +
+      '<radialGradient id="eyeInsetLight" cx="65%" cy="68%" r="65%">' +
+        '<stop offset="0%" stop-color="rgba(255,255,255,0.55)"/>' +
+        '<stop offset="60%" stop-color="rgba(0,0,120,0.04)"/>' +
+        '<stop offset="100%" stop-color="rgba(0,0,120,0.28)"/>' +
+      '</radialGradient>' +
+      '<clipPath id="taijiClip"><circle cx="400" cy="400" r="118"/></clipPath>' +
+    '</defs>';
+  }
+
   function taijitu(cx, cy, r) {
-    // Classic taijitu: outer circle, S-curve of two half-circles, two eyes.
+    // Classic taijitu as a gently domed disc with top-left directional highlight, floor shadow, and slightly inset eyes.
     var s = '<g class="taiji">';
+    // Soft directional floor shadow shifted down-right (light source top-left)
+    s += '<ellipse cx="' + (cx + 10) + '" cy="' + (cy + 16) + '" rx="' + (r * 1.12) + '" ry="' + (r * 1.12) + '" fill="url(#discFloorShadow)" class="tj-shadow"/>';
+    s += '<g clip-path="url(#taijiClip)">';
     s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" class="tj-yang"/>';
     s += '<path class="tj-yin" d="M ' + cx + ' ' + (cy - r) +
       ' A ' + r + ' ' + r + ' 0 0 1 ' + cx + ' ' + (cy + r) +
       ' A ' + (r / 2) + ' ' + (r / 2) + ' 0 0 1 ' + cx + ' ' + cy +
       ' A ' + (r / 2) + ' ' + (r / 2) + ' 0 0 0 ' + cx + ' ' + (cy - r) + ' Z"/>';
+    // Domed specular & edge curvature overlay across the disc
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="url(#domeSpecular)" pointer-events="none"/>';
+    // Slightly inset eyes (base + inner shadow rim)
     s += '<circle cx="' + cx + '" cy="' + (cy - r / 2) + '" r="' + (r / 7) + '" class="tj-yin"/>';
+    s += '<circle cx="' + cx + '" cy="' + (cy - r / 2) + '" r="' + (r / 7) + '" fill="url(#eyeInsetDark)" pointer-events="none"/>';
     s += '<circle cx="' + cx + '" cy="' + (cy + r / 2) + '" r="' + (r / 7) + '" class="tj-yang"/>';
+    s += '<circle cx="' + cx + '" cy="' + (cy + r / 2) + '" r="' + (r / 7) + '" fill="url(#eyeInsetLight)" pointer-events="none"/>';
+    s += '</g>';
+    // Crisp top-left rim sheen + subtle disc rim
     s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" class="tj-rim"/>';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r - 1.5) + '" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" pointer-events="none"/>';
     return s + '</g>';
   }
 
   function hexagramGlyph(figure, w, lineH, gap) {
-    // We orient each glyph radially with the bottom line toward the centre, as in the traditional plate.
+    // Orient each glyph radially with the bottom line toward the centre; subtle top highlight edge gives raised-tile bevel.
     var s = '';
     var total = 6 * lineH + 5 * gap;
     for (var i = 0; i < 6; i++) {
       var yang = (figure >> i) & 1;
-      // i = 0 bottom line -> closest to centre -> smallest radius -> negative local y (toward centre)
       var y = total / 2 - lineH - i * (lineH + gap);
       if (yang) {
-        s += '<rect x="' + (-w / 2) + '" y="' + y + '" width="' + w + '" height="' + lineH + '" rx="0.4"/>';
+        s += '<rect class="hex-bar" x="' + (-w / 2) + '" y="' + y + '" width="' + w + '" height="' + lineH + '" rx="1.1"/>';
+        s += '<rect class="hex-bevel" x="' + (-w / 2 + 0.6) + '" y="' + (y + 0.45) + '" width="' + (w - 1.2) + '" height="1.15" rx="0.5"/>';
       } else {
         var seg = w * 0.38;
-        s += '<rect x="' + (-w / 2) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="0.4"/>';
-        s += '<rect x="' + (w / 2 - seg) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="0.4"/>';
+        s += '<rect class="hex-bar" x="' + (-w / 2) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="1.1"/>';
+        s += '<rect class="hex-bevel" x="' + (-w / 2 + 0.5) + '" y="' + (y + 0.45) + '" width="' + (seg - 1.0) + '" height="1.15" rx="0.5"/>';
+        s += '<rect class="hex-bar" x="' + (w / 2 - seg) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="1.1"/>';
+        s += '<rect class="hex-bevel" x="' + (w / 2 - seg + 0.5) + '" y="' + (y + 0.45) + '" width="' + (seg - 1.0) + '" height="1.15" rx="0.5"/>';
       }
     }
     return s;
@@ -45,10 +98,10 @@
     var svg = $('diagram');
     var cx = 400, cy = 400;
     var ring = C.fuxiCircle();
-    var s = '';
+    var s = diagramDefs();
     s += '<circle class="ring-guide" cx="400" cy="400" r="387"/>';
     s += '<circle class="ring-guide inner" cx="400" cy="400" r="296"/>';
-    s += '<g class="hex-ring">';
+    s += '<g class="hex-ring" filter="url(#hexTileShadow)">';
     ring.forEach(function (h) {
       var a = h.angleDeg; // 0 at top, clockwise
       var pure = h.figure === 63 || h.figure === 0;
