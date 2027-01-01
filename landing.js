@@ -10,85 +10,99 @@
   /* ---------------- the diagram ---------------- */
   function diagramDefs() {
     return '<defs>' +
-      // Soft directional drop shadow (top-left light -> bottom-right shadow), applied once to the ring group
-      '<filter id="hexTileShadow" x="-12%" y="-12%" width="128%" height="128%">' +
-        '<feDropShadow dx="1.8" dy="3.2" stdDeviation="2.1" flood-color="var(--diagram-shadow, rgba(0,0,120,0.28))" flood-opacity="1"/>' +
+      // Layered physical shadow for the hexagram ring: tight contact shadow + wide low-opacity ambient lift (applied once to .hex-ring)
+      '<filter id="hexRingShadow" x="-14%" y="-14%" width="128%" height="128%" color-interpolation-filters="sRGB">' +
+        '<feDropShadow dx="0.55" dy="1.15" stdDeviation="0.55" flood-color="var(--ring-contact, rgba(0,0,90,0.16))" flood-opacity="1" result="contact"/>' +
+        '<feDropShadow dx="1.4" dy="3.6" stdDeviation="2.8" flood-color="var(--ring-ambient, rgba(0,0,90,0.08))" flood-opacity="1" in="SourceGraphic" result="ambient"/>' +
+        '<feMerge><feMergeNode in="ambient"/><feMergeNode in="contact"/><feMergeNode in="SourceGraphic"/></feMerge>' +
       '</filter>' +
-      // Deep soft floor shadow for the domed taijitu disc (no per-frame heavy blur; lightweight single primitive)
-      '<radialGradient id="discFloorShadow" cx="50%" cy="50%" r="50%">' +
-        '<stop offset="55%" stop-color="var(--disc-shadow, rgba(0,0,90,0.30))"/>' +
-        '<stop offset="82%" stop-color="var(--disc-shadow-mid, rgba(0,0,90,0.12))"/>' +
+      // Tight contact floor shadow beneath the central disc
+      '<radialGradient id="discBackHalo" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="55%" stop-color="var(--disc-halo, rgba(0,0,0,0))"/>' +
+        '<stop offset="100%" stop-color="rgba(0,0,0,0)"/>' +
+      '</radialGradient>' +
+      '<radialGradient id="discContactShadow" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="86%" stop-color="var(--disc-contact, rgba(0,0,90,0.15))"/>' +
+        '<stop offset="96%" stop-color="var(--disc-contact-edge, rgba(0,0,90,0.05))"/>' +
         '<stop offset="100%" stop-color="rgba(0,0,90,0)"/>' +
       '</radialGradient>' +
-      // Domed specular highlight (top-left light source)
-      '<radialGradient id="domeSpecular" cx="33%" cy="28%" r="68%">' +
-        '<stop offset="0%" stop-color="rgba(255,255,255,0.44)"/>' +
-        '<stop offset="32%" stop-color="rgba(255,255,255,0.14)"/>' +
-        '<stop offset="68%" stop-color="rgba(0,0,60,0.03)"/>' +
-        '<stop offset="100%" stop-color="rgba(0,0,50,0.28)"/>' +
+      // Wide low-opacity ambient shadow beneath the central disc
+      '<radialGradient id="discAmbientShadow" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="48%" stop-color="var(--disc-ambient, rgba(0,0,90,0.09))"/>' +
+        '<stop offset="76%" stop-color="var(--disc-ambient-mid, rgba(0,0,90,0.035))"/>' +
+        '<stop offset="100%" stop-color="rgba(0,0,90,0)"/>' +
       '</radialGradient>' +
-      // Subtle bevel sheen for raised hexagram tiles
-      '<linearGradient id="tileBevel" x1="0%" y1="0%" x2="0%" y2="100%">' +
-        '<stop offset="0%" stop-color="var(--tile-hi, #2d38ff)"/>' +
-        '<stop offset="45%" stop-color="var(--tile-mid, #0000db)"/>' +
-        '<stop offset="100%" stop-color="var(--tile-lo, #00009e)"/>' +
+      // Matte convexity shading across the domed taijitu disc (no glossy specular hotspot)
+      '<radialGradient id="domeMatte" cx="33%" cy="27%" r="74%">' +
+        '<stop offset="0%" stop-color="var(--dome-hi, rgba(255,255,255,0.13))"/>' +
+        '<stop offset="48%" stop-color="rgba(255,255,255,0)"/>' +
+        '<stop offset="82%" stop-color="var(--dome-mid-shade, rgba(0,0,50,0.04))"/>' +
+        '<stop offset="100%" stop-color="var(--dome-lo, rgba(0,0,48,0.12))"/>' +
+      '</radialGradient>' +
+      // Directional hairline machined rim (top-left catch light -> bottom-right shade)
+      '<linearGradient id="rimLight" x1="12%" y1="10%" x2="88%" y2="90%">' +
+        '<stop offset="0%" stop-color="var(--rim-hi, rgba(255,255,255,0.52))"/>' +
+        '<stop offset="45%" stop-color="rgba(255,255,255,0.06)"/>' +
+        '<stop offset="100%" stop-color="var(--rim-lo, rgba(0,0,60,0.14))"/>' +
       '</linearGradient>' +
-      // Inset eye bevel (reverse gradient so dots read as gently recessed)
-      '<radialGradient id="eyeInsetDark" cx="65%" cy="68%" r="65%">' +
-        '<stop offset="0%" stop-color="rgba(255,255,255,0.28)"/>' +
-        '<stop offset="65%" stop-color="rgba(0,0,40,0)"/>' +
-        '<stop offset="100%" stop-color="rgba(0,0,40,0.34)"/>' +
-      '</radialGradient>' +
-      '<radialGradient id="eyeInsetLight" cx="65%" cy="68%" r="65%">' +
-        '<stop offset="0%" stop-color="rgba(255,255,255,0.55)"/>' +
-        '<stop offset="60%" stop-color="rgba(0,0,120,0.04)"/>' +
-        '<stop offset="100%" stop-color="rgba(0,0,120,0.28)"/>' +
-      '</radialGradient>' +
+      // Matte precision tile gradient for hexagram bars
+      '<linearGradient id="tileMatte" x1="0%" y1="0%" x2="0%" y2="100%">' +
+        '<stop offset="0%" stop-color="var(--tile-hi, #1418e8)"/>' +
+        '<stop offset="55%" stop-color="var(--tile-mid, #0000db)"/>' +
+        '<stop offset="100%" stop-color="var(--tile-lo, #0000b4)"/>' +
+      '</linearGradient>' +
+      // Subtle recessed well bevel for the taijitu eyes (top-left inner shade, bottom-right inner catch)
+      '<linearGradient id="eyeRecess" x1="15%" y1="15%" x2="85%" y2="85%">' +
+        '<stop offset="0%" stop-color="rgba(0,0,40,0.22)"/>' +
+        '<stop offset="50%" stop-color="rgba(0,0,40,0)"/>' +
+        '<stop offset="100%" stop-color="rgba(255,255,255,0.24)"/>' +
+      '</linearGradient>' +
       '<clipPath id="taijiClip"><circle cx="400" cy="400" r="118"/></clipPath>' +
     '</defs>';
   }
 
   function taijitu(cx, cy, r) {
-    // Classic taijitu as a gently domed disc with top-left directional highlight, floor shadow, and slightly inset eyes.
+    // Gently domed matte porcelain disc: layered floor shadows (contact + ambient), subtle convexity, machined hairline rim, lightly recessed eyes.
     var s = '<g class="taiji">';
-    // Soft directional floor shadow shifted down-right (light source top-left)
-    s += '<ellipse cx="' + (cx + 10) + '" cy="' + (cy + 16) + '" rx="' + (r * 1.12) + '" ry="' + (r * 1.12) + '" fill="url(#discFloorShadow)" class="tj-shadow"/>';
+    s += '<circle cx="' + (cx - 2) + '" cy="' + (cy - 3) + '" r="' + (r * 1.18) + '" fill="url(#discBackHalo)" pointer-events="none"/>';
+    s += '<circle cx="' + (cx + 4.5) + '" cy="' + (cy + 13) + '" r="' + (r * 1.16) + '" fill="url(#discAmbientShadow)" pointer-events="none"/>';
+    s += '<circle cx="' + (cx + 1.5) + '" cy="' + (cy + 3.6) + '" r="' + (r * 1.02) + '" fill="url(#discContactShadow)" pointer-events="none"/>';
     s += '<g clip-path="url(#taijiClip)">';
     s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" class="tj-yang"/>';
     s += '<path class="tj-yin" d="M ' + cx + ' ' + (cy - r) +
       ' A ' + r + ' ' + r + ' 0 0 1 ' + cx + ' ' + (cy + r) +
       ' A ' + (r / 2) + ' ' + (r / 2) + ' 0 0 1 ' + cx + ' ' + cy +
       ' A ' + (r / 2) + ' ' + (r / 2) + ' 0 0 0 ' + cx + ' ' + (cy - r) + ' Z"/>';
-    // Domed specular & edge curvature overlay across the disc
-    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="url(#domeSpecular)" pointer-events="none"/>';
-    // Slightly inset eyes (base + inner shadow rim)
+    // Gently recessed eyes
     s += '<circle cx="' + cx + '" cy="' + (cy - r / 2) + '" r="' + (r / 7) + '" class="tj-yin"/>';
-    s += '<circle cx="' + cx + '" cy="' + (cy - r / 2) + '" r="' + (r / 7) + '" fill="url(#eyeInsetDark)" pointer-events="none"/>';
+    s += '<circle cx="' + cx + '" cy="' + (cy - r / 2) + '" r="' + (r / 7 - 0.5) + '" fill="none" stroke="url(#eyeRecess)" stroke-width="1.0" pointer-events="none"/>';
     s += '<circle cx="' + cx + '" cy="' + (cy + r / 2) + '" r="' + (r / 7) + '" class="tj-yang"/>';
-    s += '<circle cx="' + cx + '" cy="' + (cy + r / 2) + '" r="' + (r / 7) + '" fill="url(#eyeInsetLight)" pointer-events="none"/>';
+    s += '<circle cx="' + cx + '" cy="' + (cy + r / 2) + '" r="' + (r / 7 - 0.5) + '" fill="none" stroke="url(#eyeRecess)" stroke-width="1.0" pointer-events="none"/>';
+    // Subtle matte convexity overlay
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="url(#domeMatte)" pointer-events="none"/>';
     s += '</g>';
-    // Crisp top-left rim sheen + subtle disc rim
+    // Outer contour + directional machined inner hairline rim
     s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" class="tj-rim"/>';
-    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r - 1.5) + '" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" pointer-events="none"/>';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r - 0.9) + '" fill="none" stroke="url(#rimLight)" stroke-width="1.15" pointer-events="none"/>';
     return s + '</g>';
   }
 
   function hexagramGlyph(figure, w, lineH, gap) {
-    // Orient each glyph radially with the bottom line toward the centre; subtle top highlight edge gives raised-tile bevel.
+    // Radially oriented raised-tile bars with hairline top chamfer highlight.
     var s = '';
     var total = 6 * lineH + 5 * gap;
     for (var i = 0; i < 6; i++) {
       var yang = (figure >> i) & 1;
       var y = total / 2 - lineH - i * (lineH + gap);
       if (yang) {
-        s += '<rect class="hex-bar" x="' + (-w / 2) + '" y="' + y + '" width="' + w + '" height="' + lineH + '" rx="1.1"/>';
-        s += '<rect class="hex-bevel" x="' + (-w / 2 + 0.6) + '" y="' + (y + 0.45) + '" width="' + (w - 1.2) + '" height="1.15" rx="0.5"/>';
+        s += '<rect class="hex-bar" x="' + (-w / 2) + '" y="' + y + '" width="' + w + '" height="' + lineH + '" rx="0.9"/>';
+        s += '<rect class="hex-bevel" x="' + (-w / 2 + 0.5) + '" y="' + (y + 0.35) + '" width="' + (w - 1.0) + '" height="0.7" rx="0.35"/>';
       } else {
         var seg = w * 0.38;
-        s += '<rect class="hex-bar" x="' + (-w / 2) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="1.1"/>';
-        s += '<rect class="hex-bevel" x="' + (-w / 2 + 0.5) + '" y="' + (y + 0.45) + '" width="' + (seg - 1.0) + '" height="1.15" rx="0.5"/>';
-        s += '<rect class="hex-bar" x="' + (w / 2 - seg) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="1.1"/>';
-        s += '<rect class="hex-bevel" x="' + (w / 2 - seg + 0.5) + '" y="' + (y + 0.45) + '" width="' + (seg - 1.0) + '" height="1.15" rx="0.5"/>';
+        s += '<rect class="hex-bar" x="' + (-w / 2) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="0.9"/>';
+        s += '<rect class="hex-bevel" x="' + (-w / 2 + 0.45) + '" y="' + (y + 0.35) + '" width="' + (seg - 0.9) + '" height="0.7" rx="0.35"/>';
+        s += '<rect class="hex-bar" x="' + (w / 2 - seg) + '" y="' + y + '" width="' + seg + '" height="' + lineH + '" rx="0.9"/>';
+        s += '<rect class="hex-bevel" x="' + (w / 2 - seg + 0.45) + '" y="' + (y + 0.35) + '" width="' + (seg - 0.9) + '" height="0.7" rx="0.35"/>';
       }
     }
     return s;
@@ -101,7 +115,7 @@
     var s = diagramDefs();
     s += '<circle class="ring-guide" cx="400" cy="400" r="387"/>';
     s += '<circle class="ring-guide inner" cx="400" cy="400" r="296"/>';
-    s += '<g class="hex-ring" filter="url(#hexTileShadow)">';
+    s += '<g class="hex-ring" filter="url(#hexRingShadow)">';
     ring.forEach(function (h) {
       var a = h.angleDeg; // 0 at top, clockwise
       var pure = h.figure === 63 || h.figure === 0;
@@ -287,7 +301,6 @@
     var thr = threshold || 48;
     var dt = Math.max(1, dtMs || 1);
     var adx = Math.abs(dx), ady = Math.abs(dy);
-    // Swipe UP, LEFT, or RIGHT opens text entry; swipe DOWN does not.
     if (ady >= adx * 0.7 && dy < 0) {
       if (-dy >= thr || (-dy >= 28 && (-dy / dt) >= 0.45)) return 'open-entry';
     }
@@ -361,10 +374,7 @@
       openChat();
       return;
     }
-    if (Math.hypot(dx, dy) >= SWIPE_PX) {
-      // Swipe down on diagram: ignore (neither cast nor open)
-      return;
-    }
+    if (Math.hypot(dx, dy) >= SWIPE_PX) return;
     if (navigator.vibrate) try { navigator.vibrate(10); } catch (err) {}
     beginCast('', { entry: 'tap', holdMs: held });
   }
@@ -373,28 +383,20 @@
     try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
     diagramStart(e.clientX, e.clientY, e.pointerId);
   });
-  wrap.addEventListener('pointermove', function (e) {
-    if (touchActive) return;
-    diagramMove(e.clientX, e.clientY);
-  });
-  wrap.addEventListener('pointerup', function (e) {
-    if (touchActive) return;
-    diagramEnd(e.clientX, e.clientY);
-  });
+  wrap.addEventListener('pointermove', function (e) { if (!touchActive) diagramMove(e.clientX, e.clientY); });
+  wrap.addEventListener('pointerup', function (e) { if (!touchActive) diagramEnd(e.clientX, e.clientY); });
   wrap.addEventListener('pointercancel', function () { clearTimeout(holdTimer); down = null; holding = false; wrap.classList.remove('listening'); });
   wrap.addEventListener('touchstart', function (e) {
     if (!e.touches || !e.touches.length) return;
     touchActive = true;
-    var t = e.touches[0];
-    diagramStart(t.clientX, t.clientY, t.identifier);
+    diagramStart(e.touches[0].clientX, e.touches[0].clientY, e.touches[0].identifier);
   }, { passive: true });
   wrap.addEventListener('touchmove', function (e) {
     if (!e.touches || !e.touches.length) return;
-    var t = e.touches[0];
-    diagramMove(t.clientX, t.clientY);
+    diagramMove(e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: true });
   wrap.addEventListener('touchend', function (e) {
-    var t = (e.changedTouches && e.changedTouches[0]) || null;
+    var t = e.changedTouches && e.changedTouches[0];
     if (t) diagramEnd(t.clientX, t.clientY);
     setTimeout(function () { touchActive = false; }, 350);
   });
@@ -573,7 +575,7 @@
     }
   });
 
-  // Entry view gestures: swipe UP / LEFT / RIGHT casts (same as send arrow, including empty); swipe DOWN dismisses.
+  // Entry view gestures: swipe UP / LEFT / RIGHT casts (including empty); swipe DOWN dismisses.
   (function () {
     var sheet = $('chatSheet');
     var start = null;
@@ -600,7 +602,6 @@
       if (!start) return;
       var s = start; start = null;
       if (conversation) {
-        // In continued conversation drawer, only swipe down outside log closes
         if (!s.inInput && (y - s.y) > 60) closeChat();
         return;
       }
@@ -642,17 +643,15 @@
     sheet.addEventListener('touchstart', function (e) {
       if (!e.touches || !e.touches.length) return;
       sheetTouch = true;
-      var t = e.touches[0];
-      beginSheetGesture(t.clientX, t.clientY, e.target);
+      beginSheetGesture(e.touches[0].clientX, e.touches[0].clientY, e.target);
     }, { passive: true });
     sheet.addEventListener('touchend', function (e) {
-      var t = (e.changedTouches && e.changedTouches[0]) || null;
+      var t = e.changedTouches && e.changedTouches[0];
       if (t) endSheetGesture(t.clientX, t.clientY);
       setTimeout(function () { sheetTouch = false; }, 350);
     });
     sheet.addEventListener('touchcancel', function () { start = null; sheetTouch = false; });
 
-    // Keyboard: Enter (without Shift) sends/casts; Escape dismisses
     $('chatSheetInput').addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -706,10 +705,10 @@
         return isYang ? "<rect x='" + x + "' y='" + yy + "' width='110' height='10' rx='2' fill='" + color + "'/>"
           : "<rect x='" + x + "' y='" + yy + "' width='46' height='10' rx='2' fill='" + color + "'/><rect x='" + (x + 64) + "' y='" + yy + "' width='46' height='10' rx='2' fill='" + color + "'/>";
       }
-      return bar(40, y, yang, moving ? '#0000db' : '#0000db') + bar(240, y, ry, '#0000db');
+      return bar(40, y, yang, moving ? '#b23a2e' : '#1c1917') + bar(240, y, ry, '#1c1917');
     }).join('');
-    return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'><rect width='400' height='260' rx='12' fill='#ffffff' stroke='#d4c7b0'/>" +
-      "<text x='24' y='34' font-family='serif' font-size='16' fill='#0000db'>OCTRA I CHING ORACLE · " + esc(new Date(r.createdAt).toISOString().slice(0, 10)) + "</text>" +
+    return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'><rect width='400' height='260' rx='12' fill='#f6efe1' stroke='#d4c7b0'/>" +
+      "<text x='24' y='34' font-family='serif' font-size='16' fill='#1c1917'>OCTRA I CHING ORACLE · " + esc(new Date(r.createdAt).toISOString().slice(0, 10)) + "</text>" +
       "<text x='40' y='58' font-family='sans-serif' font-size='11' fill='#6b6256'>PRIMARY #" + r.primaryKingWen + "</text><text x='240' y='58' font-family='sans-serif' font-size='11' fill='#6b6256'>RELATING #" + r.relatingKingWen + "</text>" +
       lines + "<text x='24' y='232' font-family='monospace' font-size='9' fill='#0000db'>SEAL " + esc((e.commitment || e.seed || '').slice(0, 32)) + (e.beacon ? ' · BEACON ROUND ' + e.beacon.round : '') + "</text></svg>";
   }
@@ -809,3 +808,61 @@
   }
 
   function showKeeperNudge(r) {
+    var reading = $('reading');
+    if (reading.querySelector('.keeper-nudge')) return;
+    var n = document.createElement('div');
+    n.className = 'keeper-nudge';
+    n.innerHTML = '<p>The free conversation has run its course. Become a Keeper to continue speaking with the oracle.</p>' +
+      '<button class="primary" data-k="month">Keeper · ' + PRICES.keeperMonthOct + ' OCT a month</button> <button class="ghost" data-k="year">Keeper · ' + PRICES.keeperYearOct + ' OCT a year</button>';
+    var compose = reading.querySelector('.chat-compose');
+    (compose || reading).insertAdjacentElement(compose ? 'afterend' : 'beforeend', n);
+    n.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        await ensureWallet();
+        var l = ledger();
+        l.keeperUntil = Date.now() + (btn.dataset.k === 'year' ? 365 : 30) * 86400000;
+        saveLedger(l); n.remove(); offerSummary(); renderConversation();
+      });
+    });
+  }
+
+  // Offering bowl when saving to the journal
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('#saveBtn');
+    if (!t) return;
+    var r = window.IChingApp.current();
+    var reading = $('reading');
+    if (!r || !reading) return;
+    setTimeout(function () {
+      if (reading.querySelector('.offering-bowl.journal-bowl')) return;
+      var b = bowlEl(r); b.classList.add('journal-bowl', 'shown');
+      reading.appendChild(b);
+    }, 300);
+  });
+
+  /* ---------------- corner menu ---------------- */
+  $('cornerBtn').addEventListener('click', function () {
+    var m = $('cornerMenu');
+    m.hidden = !m.hidden;
+    this.setAttribute('aria-expanded', String(!m.hidden));
+    offerSummary();
+  });
+  document.querySelectorAll('#cornerMenu button[data-go]').forEach(function (b) {
+    b.addEventListener('click', function () { $('cornerMenu').hidden = true; hideLanding(); window.IChingApp.showView(b.dataset.go); });
+  });
+  $('cornerTheme').addEventListener('click', function () { $('themeToggle').click(); });
+  try { $('voiceTranscribeOpt').checked = localStorage.getItem('iching.transcribe') === '1'; } catch (e) {}
+  $('voiceTranscribeOpt').addEventListener('change', function () { try { localStorage.setItem('iching.transcribe', this.checked ? '1' : '0'); } catch (e) {} });
+
+  // return to the circle from the cast view: brand click
+  document.querySelector('.brand').addEventListener('click', function () { showLanding(); });
+  document.querySelector('.brand').style.cursor = 'pointer';
+
+  buildDiagram();
+  offerSummary();
+
+  window.IChingLanding = {
+    ledger: ledger, nextSource: function () { return nextSource(ledger()); }, prices: PRICES,
+    keptMetadata: keptMetadata, showLanding: showLanding
+  };
+})();

@@ -599,27 +599,46 @@ html[data-theme="midnight"] .primary {
   color: #03032e;
 }
 
-/* === 3D tactile dimensionality for landing diagram (light & dark Octra blue/white) === */
+/* === Restrained 3D physical depth for landing diagram (Iteration 2 — Apple/Linear bar) === */
 :root {
-  --diagram-shadow: rgba(0, 0, 120, 0.24);
-  --disc-shadow: rgba(0, 0, 100, 0.28);
-  --disc-shadow-mid: rgba(0, 0, 100, 0.11);
-  --tile-hi: #3039ff;
+  --ring-contact: rgba(0, 0, 96, 0.18);
+  --ring-ambient: rgba(0, 0, 96, 0.09);
+  --disc-contact: rgba(0, 0, 96, 0.20);
+  --disc-contact-edge: rgba(0, 0, 96, 0.06);
+  --disc-ambient: rgba(0, 0, 96, 0.13);
+  --disc-ambient-mid: rgba(0, 0, 96, 0.05);
+  --disc-halo: rgba(0, 0, 0, 0);
+  --dome-hi: rgba(255, 255, 255, 0.11);
+  --dome-mid-shade: rgba(0, 0, 64, 0.03);
+  --dome-lo: rgba(0, 0, 64, 0.09);
+  --rim-hi: rgba(255, 255, 255, 0.56);
+  --rim-lo: rgba(0, 0, 80, 0.12);
+  --tile-hi: #1418e8;
   --tile-mid: #0000db;
-  --tile-lo: #00009e;
-  --tile-bevel: rgba(255, 255, 255, 0.42);
+  --tile-lo: #0000b6;
+  --tile-bevel: rgba(255, 255, 255, 0.20);
 }
-[data-theme="dark"] {
-  --diagram-shadow: rgba(0, 0, 14, 0.72);
-  --disc-shadow: rgba(0, 0, 12, 0.68);
-  --disc-shadow-mid: rgba(0, 0, 28, 0.30);
+html[data-theme="midnight"] {
+  --ring-contact: rgba(0, 0, 10, 0.65);
+  --ring-ambient: rgba(0, 0, 12, 0.34);
+  --disc-contact: rgba(0, 0, 8, 0.64);
+  --disc-contact-edge: rgba(0, 0, 12, 0.22);
+  --disc-ambient: rgba(0, 0, 10, 0.38);
+  --disc-ambient-mid: rgba(0, 0, 16, 0.14);
+  --disc-halo: rgba(46, 72, 240, 0.13);
+  --dome-hi: rgba(255, 255, 255, 0.09);
+  --dome-mid-shade: rgba(0, 0, 24, 0.025);
+  --dome-lo: rgba(0, 0, 24, 0.11);
+  --rim-hi: rgba(220, 232, 255, 0.55);
+  --rim-lo: rgba(0, 0, 24, 0.20);
   --tile-hi: #ffffff;
-  --tile-mid: #eef2ff;
-  --tile-lo: #b8c6ff;
+  --tile-mid: #f5f7ff;
+  --tile-lo: #e1e7ff;
   --tile-bevel: rgba(255, 255, 255, 0.85);
 }
-.diagram .hex .hex-bar { fill: url(#tileBevel); }
+.diagram .tj-rim { stroke-width: 1.1; }
+.diagram .hex .hex-bar { fill: url(#tileMatte); }
+.diagram .hex.pure .hex-bar { fill: var(--vermilion); }
+html[data-theme="midnight"] .diagram .hex.pure .hex-bar { fill: #849eff; }
 .diagram .hex .hex-bevel { fill: var(--tile-bevel); pointer-events: none; }
-.diagram .hex-ring { will-change: transform; }
-.diagram .taiji { will-change: transform; }
-[data-theme="dark"] .diagram .tj-rim { stroke: rgba(200, 214, 255, 0.55); stroke-width: 1.6; }
+.diagram .hex-ring, .diagram .taiji { will-change: transform; }
