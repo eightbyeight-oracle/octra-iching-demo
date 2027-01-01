@@ -228,25 +228,69 @@
     return blobHash;
   }
 
-  wrap.addEventListener('pointerdown', function (e) {
-    if (e.button !== undefined && e.button !== 0) return;
-    down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, moved: false };
+
+  /* ---------------- unified gesture classifiers (diagram + entry sheet) ---------------- */
+  function classifyDiagramSwipe(dx, dy, dtMs, threshold) {
+    var thr = threshold || 48;
+    var dt = Math.max(1, dtMs || 1);
+    var adx = Math.abs(dx), ady = Math.abs(dy);
+    // Swipe UP, LEFT, or RIGHT opens text entry; swipe DOWN does not.
+    if (ady >= adx * 0.7 && dy < 0) {
+      if (-dy >= thr || (-dy >= 28 && (-dy / dt) >= 0.45)) return 'open-entry';
+    }
+    if (adx >= ady * 0.7 && adx > 0) {
+      if (adx >= thr || (adx >= 28 && (adx / dt) >= 0.45)) return 'open-entry';
+    }
+    return 'none';
+  }
+
+  function classifyEntrySwipe(opts) {
+    if (!opts || opts.hasSelection) return 'none';
+    var dx = opts.dx || 0, dy = opts.dy || 0, dt = Math.max(1, opts.dtMs || 1);
+    var inInput = !!opts.startedInInput;
+    var minDist = inInput ? 64 : 44;
+    var velDist = inInput ? 40 : 28;
+    var minVel = inInput ? 0.55 : 0.35;
+    var adx = Math.abs(dx), ady = Math.abs(dy);
+    if (adx >= ady) {
+      if (adx >= minDist || (adx >= velDist && (adx / dt) >= minVel)) return 'send';
+      return 'none';
+    }
+    if (dy < 0) {
+      if (inInput && opts.inputCanScrollDown) return 'none';
+      if (-dy >= minDist || (-dy >= velDist && (-dy / dt) >= minVel)) return 'send';
+      return 'none';
+    }
+    if (dy > 0) {
+      if (inInput && (opts.inputScrollTop || 0) > 2) return 'none';
+      if (dy >= minDist || (dy >= velDist && (dy / dt) >= minVel)) return 'dismiss';
+      return 'none';
+    }
+    return 'none';
+  }
+
+  window.IChingGestures = {
+    classifyDiagramSwipe: classifyDiagramSwipe,
+    classifyEntrySwipe: classifyEntrySwipe
+  };
+
+  var touchActive = false;
+  function diagramStart(x, y, id) {
+    down = { x: x, y: y, t: performance.now(), id: id, moved: false };
     holding = false;
-    try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
     holdTimer = setTimeout(function () { if (down && !down.moved) startHold(); }, HOLD_MS);
-  });
-  wrap.addEventListener('pointermove', function (e) {
+  }
+  function diagramMove(x, y) {
     if (!down) return;
-    var dx = e.clientX - down.x, dy = e.clientY - down.y;
+    var dx = x - down.x, dy = y - down.y;
     if (Math.hypot(dx, dy) > 10 && !holding) down.moved = true;
-    window.IChingApp.recordGesture('m' + Math.round(e.clientX) + ',' + Math.round(e.clientY));
-  });
-  async function pointerEnd(e) {
+    window.IChingApp.recordGesture('m' + Math.round(x) + ',' + Math.round(y));
+  }
+  async function diagramEnd(x, y) {
     if (!down) return;
     clearTimeout(holdTimer);
     var d = down; down = null;
-    var dx = e.clientX - d.x, dy = e.clientY - d.y;
-    var dist = Math.hypot(dx, dy);
+    var dx = x - d.x, dy = y - d.y;
     var held = performance.now() - d.t;
     if (holding) {
       holding = false;
@@ -259,16 +303,49 @@
       beginCast(q, { entry: 'hold', holdMs: held, voiceHash: voiceHash, voiceStoredLocally: true, transcribed: !!q });
       return;
     }
-    if (dist >= SWIPE_PX) {
+    if (classifyDiagramSwipe(dx, dy, held, SWIPE_PX) === 'open-entry') {
       if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
       openChat();
+      return;
+    }
+    if (Math.hypot(dx, dy) >= SWIPE_PX) {
+      // Swipe down on diagram: ignore (neither cast nor open)
       return;
     }
     if (navigator.vibrate) try { navigator.vibrate(10); } catch (err) {}
     beginCast('', { entry: 'tap', holdMs: held });
   }
-  wrap.addEventListener('pointerup', pointerEnd);
+  wrap.addEventListener('pointerdown', function (e) {
+    if (touchActive || (e.button !== undefined && e.button !== 0)) return;
+    try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
+    diagramStart(e.clientX, e.clientY, e.pointerId);
+  });
+  wrap.addEventListener('pointermove', function (e) {
+    if (touchActive) return;
+    diagramMove(e.clientX, e.clientY);
+  });
+  wrap.addEventListener('pointerup', function (e) {
+    if (touchActive) return;
+    diagramEnd(e.clientX, e.clientY);
+  });
   wrap.addEventListener('pointercancel', function () { clearTimeout(holdTimer); down = null; holding = false; wrap.classList.remove('listening'); });
+  wrap.addEventListener('touchstart', function (e) {
+    if (!e.touches || !e.touches.length) return;
+    touchActive = true;
+    var t = e.touches[0];
+    diagramStart(t.clientX, t.clientY, t.identifier);
+  }, { passive: true });
+  wrap.addEventListener('touchmove', function (e) {
+    if (!e.touches || !e.touches.length) return;
+    var t = e.touches[0];
+    diagramMove(t.clientX, t.clientY);
+  }, { passive: true });
+  wrap.addEventListener('touchend', function (e) {
+    var t = (e.changedTouches && e.changedTouches[0]) || null;
+    if (t) diagramEnd(t.clientX, t.clientY);
+    setTimeout(function () { touchActive = false; }, 350);
+  });
+  wrap.addEventListener('touchcancel', function () { clearTimeout(holdTimer); down = null; holding = false; wrap.classList.remove('listening'); touchActive = false; });
   wrap.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   /* ----- keyboard ----- */
@@ -280,7 +357,7 @@
       if (e.repeat) return;
       spaceDown = performance.now();
       spaceHold = setTimeout(function () { spaceHolding = true; startHold(); }, HOLD_MS);
-    } else if (e.key === 'ArrowUp') { e.preventDefault(); openChat(); }
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); openChat(); }
   });
   wrap.addEventListener('keyup', async function (e) {
     if (e.key === ' ' || e.key === 'Spacebar') {
@@ -443,13 +520,94 @@
     }
   });
 
-  // swipe down on the sheet closes it
+  // Entry view gestures: swipe UP / LEFT / RIGHT casts (same as send arrow, including empty); swipe DOWN dismisses.
   (function () {
-    var y0 = null;
-    $('chatSheet').addEventListener('pointerdown', function (e) { y0 = e.clientY; });
-    $('chatSheet').addEventListener('pointerup', function (e) {
-      if (y0 != null && e.clientY - y0 > 60 && e.target.tagName !== 'TEXTAREA' && !(e.target.closest && e.target.closest('#chatSheetLog, #chatSheetNotice'))) closeChat();
-      y0 = null;
+    var sheet = $('chatSheet');
+    var start = null;
+    var sheetTouch = false;
+
+    function hasActiveSelection(el) {
+      if (el && el.tagName === 'TEXTAREA') {
+        try { if (el.selectionStart !== el.selectionEnd) return true; } catch (e) {}
+      }
+      var sel = window.getSelection ? String(window.getSelection()) : '';
+      return sel.length > 0;
+    }
+
+    function beginSheetGesture(x, y, target) {
+      if (target && target.closest && target.closest('#chatSheetLog, #chatSheetNotice, button, a')) {
+        start = null;
+        return;
+      }
+      var inInput = !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT'));
+      start = { x: x, y: y, t: performance.now(), inInput: inInput, target: target };
+    }
+
+    function endSheetGesture(x, y) {
+      if (!start) return;
+      var s = start; start = null;
+      if (conversation) {
+        // In continued conversation drawer, only swipe down outside log closes
+        if (!s.inInput && (y - s.y) > 60) closeChat();
+        return;
+      }
+      var ta = $('chatSheetInput');
+      var canScrollDown = false, scrollTop = 0;
+      if (s.inInput && ta) {
+        scrollTop = ta.scrollTop || 0;
+        canScrollDown = (ta.scrollHeight - ta.clientHeight - scrollTop) > 2;
+      }
+      var action = classifyEntrySwipe({
+        dx: x - s.x,
+        dy: y - s.y,
+        dtMs: performance.now() - s.t,
+        startedInInput: s.inInput,
+        hasSelection: hasActiveSelection(s.target),
+        inputCanScrollDown: canScrollDown,
+        inputScrollTop: scrollTop
+      });
+      if (action === 'send') {
+        if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
+        var q = ta ? ta.value.trim() : '';
+        if (ta) ta.value = '';
+        window.IChingApp.recordGesture('s' + Math.round(x - s.x) + ',' + Math.round(y - s.y));
+        beginCast(q, { entry: 'chat-swipe', mindEye: !q, swipeDx: Math.round(x - s.x), swipeDy: Math.round(y - s.y) });
+      } else if (action === 'dismiss') {
+        closeChat();
+      }
+    }
+
+    sheet.addEventListener('pointerdown', function (e) {
+      if (sheetTouch || (e.button !== undefined && e.button !== 0)) return;
+      beginSheetGesture(e.clientX, e.clientY, e.target);
+    });
+    sheet.addEventListener('pointerup', function (e) {
+      if (sheetTouch) return;
+      endSheetGesture(e.clientX, e.clientY);
+    });
+    sheet.addEventListener('pointercancel', function () { start = null; });
+    sheet.addEventListener('touchstart', function (e) {
+      if (!e.touches || !e.touches.length) return;
+      sheetTouch = true;
+      var t = e.touches[0];
+      beginSheetGesture(t.clientX, t.clientY, e.target);
+    }, { passive: true });
+    sheet.addEventListener('touchend', function (e) {
+      var t = (e.changedTouches && e.changedTouches[0]) || null;
+      if (t) endSheetGesture(t.clientX, t.clientY);
+      setTimeout(function () { sheetTouch = false; }, 350);
+    });
+    sheet.addEventListener('touchcancel', function () { start = null; sheetTouch = false; });
+
+    // Keyboard: Enter (without Shift) sends/casts; Escape dismisses
+    $('chatSheetInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        $('chatSheetForm').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeChat();
+      }
     });
   })();
 
