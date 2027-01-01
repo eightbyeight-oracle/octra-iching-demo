@@ -8,7 +8,7 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var txt = function (s) { return esc(s); };
 
-  var state = { method: 'token', rand: 'hybrid', current: null, ritual: [] };
+  var state = { method: 'sealed-lot', rand: 'hybrid', current: null, ritual: [] };
   var DRAND = 'https://api.drand.sh/v2/beacons/quicknet';
   var QUICKNET_PERIOD = 3, QUICKNET_GENESIS = 1692803367;
 
@@ -72,30 +72,10 @@
     drand: 'Your question and entropy are committed first; the next public drand round (League of Entropy, every 3 s) then supplies randomness nobody could know in advance. Round and signature are shown for checking.'
   };
   function refreshHints() {
-    $('methodHint').textContent = METHOD_HINT[state.method];
-    $('methodHint').hidden = !METHOD_HINT[state.method];
-    if ($('tokenExplain')) $('tokenExplain').hidden = state.method !== 'token';
-    $('manualField').hidden = state.method !== 'manual';
-    
+    if ($('methodHint')) { $('methodHint').textContent = ''; $('methodHint').hidden = true; }
+    if ($('tokenExplain')) $('tokenExplain').hidden = true;
+    if ($('manualField')) $('manualField').hidden = true;
   }
-  $('methodSeg').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    state.method = b.dataset.method;
-    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
-    refreshHints();
-  });
-  (function buildManual() {
-    var names = ['bottom', '2nd', '3rd', '4th', '5th', 'top'];
-    var html = '';
-    for (var i = 0; i < 6; i++) {
-      html += '<label>Line ' + (i + 1) + ' (' + names[i] + ') <select data-i="' + i + '">' +
-        '<option value="6">6 \u00B7 old yin \u2715 (moving)</option>' +
-        '<option value="7">7 \u00B7 young yang</option>' +
-        '<option value="8" selected>8 \u00B7 young yin</option>' +
-        '<option value="9">9 \u00B7 old yang \u25CB (moving)</option></select></label>';
-    }
-    $('manualLines').innerHTML = html;
-  })();
   refreshHints();
 
   /* ---------------- layered randomness: quantum + gesture + question seal + future beacon ---------------- */
@@ -149,6 +129,33 @@
     var ritual = state.ritual.join(';');
     var gesture = await C.sha256Hex(local + '|' + ritual + '|' + (window.performance ? performance.now() : 0));
     return { hex: gesture, local: local, events: state.ritual.length };
+  }
+
+
+  async function octraLayer() {
+    var net = selectedNetwork();
+    var rpc = OCTRA_RPCS[net] || OCTRA_RPCS.devnet;
+    try {
+      var res = await fetchTimeout(rpc, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'node_status', params: [] })
+      }, 4500);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      var st = data && data.result;
+      if (st && (st.state_root || st.irmin_commit || st.current_epoch)) {
+        var reveal = await C.sha256Hex('octra|' + net + '|' + (st.current_epoch || st.epoch || 0) + '|' + (st.state_root || '') + '|' + (st.irmin_commit || ''));
+        return {
+          used: true,
+          network: net,
+          epoch: st.current_epoch || st.epoch || 0,
+          stateRoot: st.state_root || '',
+          reveal: reveal
+        };
+      }
+    } catch (e) { /* offline or CORS */ }
+    return { used: false, network: net, epoch: 0, stateRoot: '', reveal: '' };
   }
 
   async function layeredCast(question, onStatus) {
@@ -225,38 +232,157 @@
   $('castBtn').addEventListener('click', castNow);
 
   async function castNow() {
-    var btn = $('castBtn');
     var question = $('question').value.trim();
+    var btn = $('castBtn');
     btn.disabled = true;
-    $('castStatus').textContent = '';
     try {
-      var lines, info;
-      if (state.method === 'manual') {
-        lines = Array.prototype.map.call(document.querySelectorAll('#manualLines select'), function (s) { return { value: parseInt(s.value, 10) }; });
-        info = { source: 'Manual physical cast' };
-      } else {
-        var res = await layeredCast(question, function (m) { $('castStatus').textContent = m; });
-        lines = C.linesFromSeedHex(state.method, res.info.seed);
-        info = res.info;
+      $('castStatus').textContent = 'Sealing your question and gathering witnesses\u2026';
+
+      // Ask-once check (Hexagram 4) on non-empty questions before casting
+      var qfp = await C.questionFingerprint(question);
+      if (qfp && window.IChingSealedUI && typeof window.IChingSealedUI.checkAskOnce === 'function') {
+        var earlier = await window.IChingSealedUI.checkAskOnce(qfp, question);
+        if (earlier) {
+          $('castStatus').textContent = '';
+          return earlier;
+        }
       }
+
+      var sealedQ = await C.sealQuestion(question);
+      var octP = octraLayer();
+      var res = await layeredCast(question, function (m) { $('castStatus').textContent = m; });
+      var oct = await octP;
+
+      var witnesses = [];
+      var gRev = res.info.gesture.hex;
+      witnesses.push({
+        id: 'gesture',
+        status: 'live',
+        commitment: await C.witnessCommit('gesture', gRev),
+        reveal: gRev,
+        meta: { events: res.info.gesture.events }
+      });
+
+      if (res.info.quantum && res.info.quantum.used && res.info.quantum.hex) {
+        witnesses.push({
+          id: 'quantum',
+          status: 'live',
+          commitment: await C.witnessCommit('quantum', res.info.quantum.hex),
+          reveal: res.info.quantum.hex,
+          meta: { source: res.info.quantum.source || 'api.trng.info' }
+        });
+      } else {
+        witnesses.push({ id: 'quantum', status: 'unavailable', commitment: '', reveal: '', meta: {} });
+      }
+
+      if (res.info.beacon && res.info.beacon.verified && res.info.beacon.randomness) {
+        witnesses.push({
+          id: 'drand',
+          status: 'verified',
+          commitment: await C.witnessCommit('drand', res.info.beacon.randomness),
+          reveal: res.info.beacon.randomness,
+          meta: {
+            round: res.info.beacon.round,
+            signature: res.info.beacon.signature,
+            verifyUrl: res.info.beacon.verifyUrl
+          }
+        });
+      } else {
+        witnesses.push({ id: 'drand', status: 'unavailable', commitment: '', reveal: '', meta: {} });
+      }
+
+      if (oct && oct.used && oct.reveal) {
+        witnesses.push({
+          id: 'octra',
+          status: 'live',
+          commitment: await C.witnessCommit('octra', oct.reveal),
+          reveal: oct.reveal,
+          meta: { network: oct.network, epoch: oct.epoch, stateRoot: (oct.stateRoot || '').slice(0, 16) }
+        });
+      } else {
+        witnesses.push({ id: 'octra', status: 'unavailable', commitment: '', reveal: '', meta: { network: oct ? oct.network : 'devnet' } });
+      }
+
+      var prep = await C.prepareWitnessVectors(sealedQ.sealedQuestion, witnesses);
+      var fheHandle = null;
+      var fheMeta = null;
+      if (window.IChingFHE && typeof window.IChingFHE.evaluateSealedLot === 'function') {
+        try {
+          $('castStatus').textContent = 'Evaluating witness disagreement on encrypted ciphertexts\u2026';
+          fheHandle = await window.IChingFHE.evaluateSealedLot(prep.sideAVectors, prep.sideBVectors);
+          fheMeta = {
+            engine: fheHandle.scheme.library,
+            scheme: fheHandle.scheme.scheme,
+            security: fheHandle.scheme.securityLevel,
+            digests: fheHandle.digests,
+            noiseBudget: fheHandle.noiseBudget,
+            timingsMs: fheHandle.timingsMs
+          };
+        } catch (e) {
+          fheHandle = null;
+        }
+      }
+
+      var sealId = await C.computeSealId(sealedQ.sealedQuestion, witnesses);
+
+      // Pause behind the Sealed Lot unseal card so nobody sees the hexagram before the querent opens it
+      if (window.IChingSealedUI && typeof window.IChingSealedUI.awaitOpen === 'function') {
+        await window.IChingSealedUI.awaitOpen({
+          sealId: sealId,
+          witnesses: witnesses,
+          fheMeta: fheMeta,
+          externalCount: prep.externalCount,
+          fallbackUsed: prep.fallbackUsed
+        });
+      }
+
+      var lines;
+      if (fheHandle) {
+        var opened = fheHandle.open();
+        fheMeta.decryptMs = opened.decryptMs;
+        lines = opened.a.map(function (av, j) { return C.sealedLotLineFromAD(av, opened.d[j]); });
+      } else {
+        var det = await C.deriveSealedLotDeterministic(sealedQ.sealedQuestion, witnesses);
+        lines = det.lines;
+      }
+
       var result = C.analyze(lines);
-      result.method = state.method;
+      result.id = 'cast-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6);
+      result.timestamp = new Date().toISOString();
       result.question = question;
-      result.entropy = info;
-      result.createdAt = new Date().toISOString();
-      result.id = 'r' + Date.now().toString(36);
+      result.questionFingerprint = qfp;
+      result.method = 'sealed-lot';
+      result.entropy = res.info;
+      result.fhe = fheMeta;
+      result.entryMeta = state.entryMeta || null;
+      result.checkInAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+      result.outcomeNote = '';
+      result.receipt = await C.buildSealedLotReceipt({
+        sealedQuestion: sealedQ.sealedQuestion,
+        witnesses: witnesses,
+        lines: lines,
+        externalCount: prep.externalCount,
+        fallbackUsed: prep.fallbackUsed,
+        fhe: fheMeta,
+        createdAt: result.timestamp
+      });
+
       state.current = result;
-      $('emptyState').hidden = true;
+      saveJournal(result);
       renderReading(result);
+      if (window.IChingSealedUI && typeof window.IChingSealedUI.afterReading === 'function') {
+        window.IChingSealedUI.afterReading(result);
+      }
+      $('castStatus').textContent = '';
+      return result;
     } catch (e) {
-      $('castStatus').textContent = 'Could not cast: ' + e.message;
+      $('castStatus').textContent = 'Could not cast: ' + (e && e.message ? e.message : e);
+      toast('Cast interrupted');
     } finally {
       btn.disabled = false;
-      if (state.method !== 'manual') $('castStatus').textContent = '';
     }
   }
 
-  /* ---------------- reading rendering ---------------- */
   function figCard(role, figure, mask, opts) {
     opts = opts || {};
     if (opts.none) {
@@ -316,7 +442,7 @@
       '<p class="hint">' + up.image + ' above ' + lo.image + ': the outer situation (' + up.image.toLowerCase() + ', ' + up.attribute + ') over the inner attitude (' + lo.image.toLowerCase() + ', ' + lo.attribute + ').</p></div>';
   }
 
-  function methodLabel(m) { return m === 'token' ? 'Token Method' : m === 'coins' ? 'Three coins' : m === 'yarrow' ? 'Yarrow stalks' : 'Manual cast'; }
+  function methodLabel(m) { return m === 'sealed-lot' ? 'The Sealed Lot' : m === 'token' ? 'Token Method' : m === 'coins' ? 'Three coins' : m === 'yarrow' ? 'Yarrow stalks' : 'Manual cast'; }
 
   function derivationTable(r) {
     var first = r.lines[0];
@@ -1203,6 +1329,18 @@
     current: function () { return state.current; },
     showReadingTop: function () { showReadingTop($('reading')); },
     saveJournal: saveJournal,
+    getJournal: getJournal,
+    setJournal: setJournal,
+    renderJournal: renderJournal,
+    openReading: function (r) {
+      state.current = r;
+      showView('cast');
+      renderReading(r);
+      if (window.IChingSealedUI && typeof window.IChingSealedUI.afterReading === 'function') {
+        window.IChingSealedUI.afterReading(r);
+      }
+    },
+    hexByKW: function (kw) { return byKW[kw]; },
     wallet: function () { return wallet; },
     connectWallet: async function () {
       if (!wallet) $('connectBtn').click();

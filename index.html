@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>The Book of Changes · Privacy-First Onchain I Ching on Octra</title>
-  <meta name="description" content="A privacy-first artisanal I Ching oracle on Octra: three coins, yarrow stalks or manual casts, layered randomness sealed before a future public beacon round, HFHE encrypted multi-turn AI oracle chat, and Octra Circles hosting." />
+  <title>The Book of Changes · I Ching &amp; The Sealed Lot</title>
+  <meta name="description" content="An I Ching app powered by The Sealed Lot: encrypted witnesses combined via homomorphic encryption (Microsoft SEAL BFV WASM today, Octra PVAC-HFHE AML ready), exact yarrow odds, verifiable receipts, and private on-device memory." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet" />
@@ -21,9 +21,11 @@
       <button data-go="cast">Prepare a cast</button>
       <button data-go="library">64 Hexagrams</button>
       <button data-go="journal">Journal</button>
+      <button data-go="recheck">Recheck receipt</button>
       <button data-go="onchain">Octra</button>
       <button data-go="about">About</button>
       <button id="cornerTheme">Light / midnight ink</button>
+      <label class="corner-opt"><input type="checkbox" id="voiceSpeakOpt" /> Speak oracle replies aloud <span>(calm on-device voice; always available after spoken questions)</span></label>
       <label class="corner-opt"><input type="checkbox" id="voiceTranscribeOpt" /> Transcribe spoken questions <span>(may use your browser's speech service, which can send audio to the cloud)</span></label>
       <p class="corner-offer" id="cornerOffer"></p>
     </nav>
@@ -31,6 +33,8 @@
       <svg id="diagram" class="diagram" viewBox="0 0 800 800" aria-hidden="true"></svg>
     </div>
     <p id="landingHint" class="landing-hint">Touch the circle to cast <span aria-hidden="true">·</span> hold to speak <span aria-hidden="true">·</span> swipe to write</p>
+    <p class="landing-sub">The Sealed Lot — encrypted witnesses, exact yarrow odds</p>
+    <div id="checkinBanner" class="checkin-banner" hidden role="region" aria-label="Reading check-in"></div>
     <p id="landingStatus" class="landing-status" aria-live="polite"></p>
 
     <div id="chatSheet" class="chat-sheet" hidden aria-label="Write your question">
@@ -46,6 +50,44 @@
         <button type="submit" class="primary" id="chatSheetSend">Send</button>
       </form>
       <button type="button" class="linkish" id="chatSheetClose">Return to the circle</button>
+    </div>
+
+
+    <div id="firstRunOverlay" class="modal-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="firstRunTitle">
+      <div class="modal-card">
+        <p class="modal-eyebrow">The Book of Changes</p>
+        <h2 id="firstRunTitle">An I Ching cast by The Sealed Lot</h2>
+        <p>For three thousand years, people consulted the I Ching through turtle shells, yarrow stalks, and coins. This app casts by a new method made possible by encrypted computation.</p>
+        <p>Your question is sealed on your device and enters the draw without ever being read. Independent witnesses — your gesture, quantum noise, a future public beacon, and Octra chain state — are combined while encrypted. Nobody can know the hexagram before you open it, and anyone can recheck the receipt to prove nothing was touched.</p>
+        <div class="modal-actions">
+          <button type="button" class="primary" id="firstRunBegin">Enter the circle</button>
+          <button type="button" class="ghost" id="firstRunStory">Read the full story</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="sealedLotOverlay" class="modal-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sealedLotTitle">
+      <div class="modal-card sealed-card">
+        <p class="modal-eyebrow">The Sealed Lot</p>
+        <h2 id="sealedLotTitle">Your reading is sealed</h2>
+        <p id="sealedLotSummary">The witnesses have been combined on encrypted ciphertexts. Only your device holds the key to open the hexagram.</p>
+        <div id="sealedLotMeta" class="sealed-meta"></div>
+        <div class="modal-actions">
+          <button type="button" class="primary" id="openSealedLotBtn">Open the Sealed Lot</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="askOnceOverlay" class="modal-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="askOnceTitle">
+      <div class="modal-card">
+        <p class="modal-eyebrow">Hexagram 4 · Youthful Folly</p>
+        <h2 id="askOnceTitle">The first answer stands</h2>
+        <p id="askOnceText">You already asked this exact question. In the I Ching tradition, the first consultation informs, and asking again clouds the reading.</p>
+        <div class="modal-actions">
+          <button type="button" class="primary" id="askOnceViewBtn">View the earlier reading</button>
+          <button type="button" class="ghost" id="askOnceCloseBtn">Return to the circle</button>
+        </div>
+      </div>
     </div>
 
     <div id="offerSheet" class="offer-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="offerTitle">
@@ -75,6 +117,7 @@
       <button data-view="cast" class="active">Cast</button>
       <button data-view="library">64 Hexagrams</button>
       <button data-view="journal">Journal</button>
+      <button data-view="recheck">Recheck</button>
       <button data-view="onchain">Octra</button>
       <button data-view="about">About</button>
     </nav>
@@ -105,33 +148,17 @@
             </ul>
           </details>
 
-          <fieldset class="field">
-            <legend>Method</legend>
-            <div class="seg" id="methodSeg">
-              <button data-method="token" class="active">Tokens</button>
-              <button data-method="coins">Three coins</button>
-              <button data-method="yarrow">Yarrow stalks</button>
-              <button data-method="manual">My own cast</button>
-            </div>
-            <p class="hint" id="methodHint"></p>
-            <div class="token-explain" id="tokenExplain">
-              <div class="te-head"><span class="te-kicker">The Token Method</span><span class="te-odds">two tokens for each line</span></div>
-              <ol class="te-beats">
-                <li><span class="tok tok-pol" aria-hidden="true">☯</span><div><strong>First, the polarity token.</strong> It falls yin or yang, an even chance either way. <em>What is this part of your situation?</em></div></li>
-                <li><span class="tok tok-mom" aria-hidden="true">◌</span><div><strong>Then, the momentum token.</strong> It tells whether that part is ready to change. <em>How ready is it to change?</em></div></li>
-              </ol>
-              <p class="te-note">Six lines rise from the ground, each in two quiet beats. As in the old yarrow ritual, <strong>yang is restless and yin holds steady.</strong></p>
-            </div>
-          </fieldset>
+          <div class="field sources-note" id="sealedLotMethodNote">
+            <span class="sources-title">Casting method: The Sealed Lot</span>
+            <p class="hint">Your sealed question, your gesture, quantum randomness, a future drand beacon round, and Octra chain state are encrypted and combined homomorphically. Moving lines arise where the witnesses oppose one another, with exact yarrow odds (1 : 5 : 7 : 3).</p>
+          </div>
 
           <div class="field sources-note" id="randomField">
             <span class="sources-title">The sources</span>
             <p class="hint">Light from a quantum source, a beacon kept by many hands and not yet revealed, and your own moment of stillness are sealed together with your question. How they met is written under <em>How this was cast</em>.</p>
           </div>
 
-          <div class="field" id="manualField" hidden>
-            <span>Enter your six lines, bottom first</span>
-            <div id="manualLines" class="manual"></div>
+          
           </div>
 
           <button id="castBtn" class="primary big">Cast the hexagram</button>
@@ -152,7 +179,7 @@
                 </g>
               </svg>
             </div>
-            <p>Settle your question, choose a method, and cast.<br />The lines of the hexagram are read from the bottom up.</p>
+            <p>Settle your question and cast by The Sealed Lot.<br />The lines of the hexagram are read from the bottom up.</p>
           </div>
 
           <article id="reading" class="reading" hidden></article>
@@ -233,21 +260,104 @@
           <button id="tipBtn" class="ghost">Send OCT tip</button>
           <p id="tipStatus" class="hint"></p>
         </div>
+
+        <div class="panel">
+          <h3>Live AI Oracle Endpoint</h3>
+          <p class="hint">Optional. Point this to the deployed Hono oracle server (<code>server/</code>) to replace local readings with a live model. No API key is stored in the browser.</p>
+          <label class="field"><span>Oracle endpoint URL</span><input id="oracleEndpointInput" placeholder="https://your-oracle-worker.workers.dev/interpret" /></label>
+          <label class="corner-opt"><input type="checkbox" id="memoryConsentOpt" /> Include a brief summary of past readings in live AI requests <span>(off by default; stays on device unless checked)</span></label>
+          <div class="row">
+            <button id="saveOracleEndpointBtn" class="ghost">Save endpoint</button>
+            <span id="oracleEndpointStatus" class="hint"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= RECHECK ======================= -->
+    <section id="view-recheck" class="view">
+      <div class="lib-head">
+        <h2>Recheck a Sealed Lot receipt</h2>
+      </div>
+      <p class="lede">Paste any Sealed Lot receipt JSON below, or open a shared recheck link. This verifier independently checks every witness commitment, the master seal, the drand BLS12-381 signature, and the exact witness-disagreement derivation of all six lines. Receipts never contain your question.</p>
+      <div class="panel">
+        <label class="field">
+          <span>Receipt JSON</span>
+          <textarea id="recheckInput" rows="7" placeholder='{"version":"sealed-lot-fhe-v1","sealId":"..."}'></textarea>
+        </label>
+        <div class="row">
+          <button id="recheckBtn" class="primary">Verify receipt</button>
+          <button id="recheckLoadLastBtn" class="ghost">Load my latest reading</button>
+          <button id="recheckClearBtn" class="ghost">Clear</button>
+        </div>
+        <div id="recheckOutput" class="recheck-out" aria-live="polite"></div>
       </div>
     </section>
 
     <!-- ======================= ABOUT ======================= -->
-    <section id="view-about" class="view prose">
-      <h2>About</h2>
-      <p>The layout of a reading follows Erwin Hessle’s <a href="https://www.erwinhessle.com/resources/chingdiv.php" target="_blank" rel="noopener">Random I Ching Divination</a>: the primary hexagram with its Judgement and Image, the moving lines, then “Changing to…” and the relating hexagram, plus an optional coin-by-coin derivation table (inscribed = 2, plain = 3, bottom to top).</p>
-      <h3>Octra, HFHE &amp; Circles</h3>
-      <p>This oracle targets the <strong>Octra</strong> network: an <strong>AML</strong> entry program (<code>IChingOracle.aml</code>, compiled to verified OCTB bytecode) handles OCT payments, subscriptions, tips, layered commit-reveal casting, and onchain SVG receipts, while an <strong>Octra Circle</strong> (<code>oct://</code>) hosts the zero-dependency sealed frontend and encrypted multi-turn AI oracle session so neither the operator nor any server sees your plaintext question.</p>
-      <h3>Texts</h3>
-      <p>Hessle’s pages show the Wilhelm/Baynes English translation and carry “© Copyright 2006–2026 Erwin Hessle”, with no open license. That translation is still under copyright, so this prototype uses an edited rendering of James Legge’s 1882 translation (<em>The Yî King</em>, Sacred Books of the East vol. XVI), which is in the public domain. Legge’s parenthetical interpolations have been removed or folded into the sentences, and obvious scanning errors corrected. Hexagram names, English titles and the Wilhelm/Baynes page references follow Hessle’s index. A licensed Wilhelm/Baynes text can replace the Legge text in the data file without code changes.</p>
-      <h3>Randomness</h3>
-      <p>Each cast is sealed from several independent sources before a future drand beacon round exists: light from a quantum source, your own moment of stillness, a fingerprint of your question, and a hidden salt. When that round is published, its signature joins the seal to form the seed. On Octra, <code>IChingOracle.aml</code> checks the commitment on reveal; the beacon's signature is checked in the browser. The details wait under <em>How this was cast</em>.</p>
-      <h3>Methods</h3>
-      <p>Three coins give 6, 7, 8, 9 with odds 1:3:3:1 (inscribed = 2, plain = 3). Yarrow stalks give 1:5:7:3. Manual entry records a cast you made with real coins or stalks.</p>
+        <section id="view-about" class="view about-story">
+      <header class="story-hero">
+        <div class="story-hero-ring" aria-hidden="true">
+          <svg id="aboutRingSvg" viewBox="0 0 420 420" width="320" height="320"></svg>
+        </div>
+        <div class="story-hero-copy">
+          <p class="story-kicker">The Book of Changes · The Sealed Lot</p>
+          <h1>An ancient oracle, cast inside encrypted space.</h1>
+          <p class="story-lede">This is an I Ching app built around a new casting method made possible by homomorphic encryption. Your question shapes the draw without ever being read. Nobody can know the hexagram before you open it. Anyone can prove nothing was touched.</p>
+          <div class="row">
+            <button type="button" class="primary" id="storyCastCta">Return to the circle</button>
+            <button type="button" class="ghost" id="storyRecheckCta">Recheck a receipt</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="story-grid">
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">01</span>
+          <h2>The question</h2>
+          <p>People turn to the I Ching when analysis has run out of road and a situation needs a mirror rather than a spreadsheet. A good reading does not predict the future; it surfaces the structure of the present moment — what is building, what is overextended, and where a single shift changes the whole figure.</p>
+        </article>
+
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">02</span>
+          <h2>The lineage</h2>
+          <p>First came heat-cracked turtle shells. Then forty-nine yarrow stalks, whose asymmetric odds made yang restless and yin steady. Then three bronze coins, trading asymmetry for speed. Now comes <strong>The Sealed Lot</strong>: the first casting method born of encrypted computation, keeping the exact 1 : 5 : 7 : 3 yarrow odds while solving what physical rituals could never prove digitally.</p>
+        </article>
+
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">03</span>
+          <h2>The Sealed Lot</h2>
+          <p>Every cast draws on independent witnesses: your sealed question, the timing of your physical gesture, quantum noise from hardware, a future round from the League of Entropy drand beacon, and Octra chain state. None of them can steer the outcome alone. Moving lines arise strictly where the witnesses oppose one another in the four-point phase space — exact opposition yields change in four of sixteen states, reproducing yarrow odds to the fraction.</p>
+        </article>
+
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">04</span>
+          <h2>Encrypted computation</h2>
+          <p>Homomorphic encryption lets software add, subtract, and multiply numbers while they remain locked inside ciphertexts. In this app, your question and the witnesses are encrypted under your local key and combined without decrypting first. Only your device holds the secret key to unseal the hexagram when you tap to open it. Today in the browser, that arithmetic runs on <strong>Microsoft SEAL 4.x (BFV, 128-bit RLWE security via WebAssembly)</strong> in under a tenth of a second. On Octra, <code>IChingOracle.aml</code> mirrors the same algebra using native <strong>PVAC-HFHE</strong> opcodes (<code>fhe_load_pk</code>, <code>fhe_add</code>, <code>fhe_sub</code>), compiled and verified on devnet and mainnet and ready for live deployment once a funded wallet is connected.</p>
+        </article>
+
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">05</span>
+          <h2>The receipt and recheck</h2>
+          <p>Every cast issues a compact cryptographic receipt: witness commitments, the master seal, the drand round and BLS12-381 signature, and the ciphertext digests. It never contains your question. Anyone can paste that receipt or open its link in the Recheck view to independently recompute all six lines and confirm the reading was never altered or silently recast.</p>
+        </article>
+
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">06</span>
+          <h2>Privacy and memory</h2>
+          <p>Your questions, readings, patterns, and outcome notes live strictly on your device. The app watches privately for recurring hexagrams, honors the classical rule of Hexagram 4 by reminding you when you ask the same question twice, and checks back in days later to ask what actually happened — closing the loop between counsel and reality without sending a byte to a server.</p>
+        </article>
+
+        <article class="story-section reveal-on-scroll">
+          <span class="story-num">07</span>
+          <h2>The text</h2>
+          <p>Each reading leads with an original, direct modern rendering written for clarity without flattening the symbol. Beneath a quiet fold sits James Legge’s 1882 public-domain translation (cleaned of parenthetical interpolations), preserving the classical cadence alongside the modern voice. The layout honors Erwin Hessle’s clean presentation of primary, moving, and relating figures.</p>
+        </article>
+      </div>
+
+      <footer class="story-closing reveal-on-scroll">
+        <p>Nothing between your question and the answer. Nothing hidden from proof.</p>
+      </footer>
     </section>
   </main>
 
@@ -260,7 +370,9 @@
   <script src="vendor/noble-bls12-381.min.js"></script>
   <script src="data.js"></script>
   <script src="core.js"></script>
+  <script src="fhe.js"></script>
   <script src="app.js"></script>
   <script src="landing.js"></script>
+  <script src="sealed-lot-ui.js"></script>
 </body>
 </html>
